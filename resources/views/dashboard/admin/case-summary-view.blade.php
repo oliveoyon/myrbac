@@ -32,6 +32,16 @@
     .review-table td { vertical-align: middle; }
     .review-tags { display: flex; flex-wrap: wrap; gap: 6px; }
     .review-tag { display: inline-flex; padding: 4px 8px; border: 1px solid #d5e3dc; border-radius: 5px; color: #315c4b; background: #f2f8f5; font-size: 11px; font-weight: 700; }
+    .duration-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+    .duration-part { padding: 9px 10px; border: 1px solid #dbe6e0; border-radius: 6px; background: #f7faf8; text-align: center; }
+    .duration-part strong { display: block; color: #17643a; font-size: 19px; line-height: 1.1; }
+    .duration-part span { margin-top: 3px; color: #667085; font-size: 10px; font-weight: 700; }
+    .detail-list { display: grid; gap: 9px; }
+    .detail-item { padding: 11px 12px; border: 1px solid #e1e7e4; border-radius: 7px; background: #fcfdfc; }
+    .detail-item h3 { margin: 0 0 7px; color: #253b33; font-size: 13px; font-weight: 800; }
+    .detail-row { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 10px; padding-top: 5px; font-size: 12px; }
+    .detail-row span { color: #667085; font-weight: 700; }
+    .detail-row strong { color: #1d2939; font-weight: 600; white-space: pre-line; overflow-wrap: anywhere; }
     .review-empty { padding: 12px; color: #667085; text-align: center; border: 1px dashed #d0d5dd; border-radius: 6px; background: #fcfcfd; }
     .attachment-list { display: grid; gap: 7px; }
     .attachment-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 10px; border: 1px solid #e4e7ec; border-radius: 6px; }
@@ -49,6 +59,8 @@
         .review-meta-item { border-bottom: 1px solid #eaecf0; }
         .review-grid { grid-template-columns: 1fr; }
         .review-field.wide { grid-column: auto; }
+        .duration-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .detail-row { grid-template-columns: 1fr; gap: 2px; }
         .attachment-row { align-items: flex-start; flex-direction: column; }
         .attachment-actions { width: 100%; }
     }
@@ -59,22 +71,35 @@
 @php
     $date = fn ($value) => $value ? \Carbon\Carbon::parse($value)->format('d M, Y') : 'N/A';
     $display = fn ($value) => filled($value) ? $value : 'N/A';
+    $list = fn ($value) => collect(is_array($value) ? $value : (json_decode($value ?: '[]', true) ?: []))->filter()->implode(', ');
+    $filingDate = $caseSummary->case_filing_date ? \Carbon\Carbon::parse($caseSummary->case_filing_date)->startOfDay() : null;
+    $lastHearingDate = $caseSummary->last_hearing_date ? \Carbon\Carbon::parse($caseSummary->last_hearing_date)->startOfDay() : null;
+    $duration = null;
+    if ($filingDate && $lastHearingDate && $filingDate->lte($lastHearingDate)) {
+        $calendarDifference = $filingDate->diff($lastHearingDate);
+        $duration = [
+            'years' => $calendarDifference->y,
+            'months' => $calendarDifference->m,
+            'days' => $calendarDifference->d,
+            'total_days' => (int) $filingDate->diffInDays($lastHearingDate),
+        ];
+    }
     $barriers = collect([
-        'Missing Documents' => $caseSummary->missing_documents,
-        'Absence of Witness' => $caseSummary->absent_witnesses,
-        'Procedural Delays' => $caseSummary->procedural_delays,
-        'Adjournment by Parties' => $caseSummary->adjournment_by_parties,
-        'Adjournment by Court' => $caseSummary->adjournment_by_court,
-        'Lack of Lawyer' => $caseSummary->lack_of_lawyer,
-        'Lack of Prosecutor' => $caseSummary->lack_of_prosecutor,
-        'Settled Outside Court' => $caseSummary->settled_outside_court,
-        'Death of Accused' => $caseSummary->death_of_accused,
-        'Death of Witness' => $caseSummary->death_of_witness,
-        'Pending for Argument' => $caseSummary->pending_for_argument,
-        'Pending for Judgment' => $caseSummary->pending_for_judgment,
-        'Dismissed but Pending' => $caseSummary->dismissed_but_pending,
-        'Other Administrative Issues' => $caseSummary->administrative_issues,
-    ])->filter();
+        ['active' => $caseSummary->missing_documents, 'label' => 'Missing Documents', 'selection' => $list($caseSummary->missing_document_types), 'details' => $caseSummary->missing_documents_other, 'remarks' => $caseSummary->missing_documents_remarks],
+        ['active' => $caseSummary->absent_witnesses, 'label' => 'Absence of Witness', 'selection' => $list($caseSummary->absent_witnesses_type), 'details' => collect([$caseSummary->government_witness_type, $caseSummary->government_witness_other, $caseSummary->absent_witness_information])->filter()->implode(' | '), 'remarks' => $caseSummary->absent_witnesses_remarks],
+        ['active' => $caseSummary->procedural_delays, 'label' => 'Procedural Delays', 'selection' => $caseSummary->procedural_delays_type, 'details' => $caseSummary->procedural_delays_other, 'remarks' => $caseSummary->procedural_delays_remarks],
+        ['active' => $caseSummary->adjournment_by_parties, 'label' => 'Adjournment by Parties (3+)', 'remarks' => $caseSummary->adjournment_by_parties_remarks],
+        ['active' => $caseSummary->adjournment_by_court, 'label' => 'Adjournment by Court (3+)', 'remarks' => $caseSummary->adjournment_by_court_remarks],
+        ['active' => $caseSummary->lack_of_lawyer, 'label' => 'Lack of Lawyer', 'remarks' => $caseSummary->lack_of_lawyer_remarks],
+        ['active' => $caseSummary->lack_of_prosecutor, 'label' => 'Lack of Prosecutor', 'remarks' => $caseSummary->lack_of_prosecutor_remarks],
+        ['active' => $caseSummary->settled_outside_court, 'label' => 'Settled Outside Court and Not Reported', 'remarks' => $caseSummary->settled_outside_court_remarks],
+        ['active' => $caseSummary->death_of_accused, 'label' => 'Death of Accused', 'remarks' => $caseSummary->death_of_accused_remarks],
+        ['active' => $caseSummary->death_of_witness, 'label' => 'Death of Witness', 'remarks' => $caseSummary->death_of_witness_remarks],
+        ['active' => $caseSummary->pending_for_argument, 'label' => 'Pending for Argument', 'remarks' => $caseSummary->pending_for_argument_remarks],
+        ['active' => $caseSummary->pending_for_judgment, 'label' => 'Pending for Judgment', 'remarks' => $caseSummary->pending_for_judgment_remarks],
+        ['active' => $caseSummary->dismissed_but_pending, 'label' => 'Case Ordered to Be Dismissed but Still Pending', 'remarks' => $caseSummary->dismissed_but_pending_remarks],
+        ['active' => $caseSummary->administrative_issues, 'label' => 'Other Administrative Issues', 'details' => $caseSummary->administrative_issues_specify, 'remarks' => $caseSummary->administrative_issues_remarks],
+    ])->filter(fn ($barrier) => $barrier['active']);
     $solutions = collect([
         'Priority Hearing' => $caseSummary->priority_hearing,
         'Mediation / Settlement' => $caseSummary->mediation_settlement,
@@ -85,20 +110,20 @@
         'Other Solution' => $caseSummary->other_solution,
     ])->filter();
     $interventions = collect([
-        ['Collect Case Documents', $caseSummary->collect_case_documents_date],
-        ['Communicate with Witness', $caseSummary->communicate_witness_date],
-        ['Communicate with Parties', $caseSummary->communicate_parties_date],
-        ['Support to Refer to Mediation', $caseSummary->refer_mediation_date],
-        ['Present to Judge', $caseSummary->present_judge_date],
-        ['Present to Judicial Conference', $caseSummary->present_judicial_conference_date],
-        ['Other Paralegal Intervention', $caseSummary->other_paralegal_intervention_date],
-        ['Judicial Mediation Referral', $caseSummary->judicial_mediation_date],
+        ['Collect Case Documents', $caseSummary->collect_case_documents_date, null],
+        ['Communicate with Witness', $caseSummary->communicate_witness_date, null],
+        ['Communicate with Parties', $caseSummary->communicate_parties_date, null],
+        ['Support to Refer to Mediation', $caseSummary->refer_mediation_date, collect([$caseSummary->refer_mediation_destination, $caseSummary->refer_mediation_destination_details])->filter()->implode(' - ')],
+        ['Present to Judge', $caseSummary->present_judge_date, null],
+        ['Present to Judicial Conference', $caseSummary->present_judicial_conference_date, null],
+        ['Other Paralegal Intervention', $caseSummary->other_paralegal_intervention_date, $caseSummary->other_paralegal_intervention_details],
+        ['Judicial Mediation Referral', $caseSummary->judicial_mediation_date, collect([$caseSummary->judicial_mediation_destination, $caseSummary->judicial_mediation_details])->filter()->implode(' - ')],
         ['Judiciary Priority Hearing', $caseSummary->judiciary_priority_hearing_date],
         ['Judiciary Diversion to Probation', $caseSummary->judiciary_diversion_to_probation_date],
         ['Judiciary Withdrawal', $caseSummary->judiciary_withdrawal_date],
         ['Judiciary Administrative Follow-up', $caseSummary->judiciary_administrative_followup_date],
         ['Judiciary Case Scheduling', $caseSummary->judiciary_case_scheduling_date],
-        ['Other Judiciary Action', $caseSummary->judiciary_other_action_date],
+        ['Other Judiciary Action', $caseSummary->judiciary_other_action_date, $caseSummary->judiciary_other_action_details],
     ])->filter(fn ($item) => filled($item[1]));
 @endphp
 
@@ -138,8 +163,22 @@
             <div class="review-field"><span>Case Number</span><strong>{{ $display($caseSummary->case_number) }}</strong></div>
             <div class="review-field"><span>Date of Filing</span><strong>{{ $date($caseSummary->case_filing_date) }}</strong></div>
             <div class="review-field"><span>Current Status</span><strong>{{ $display($caseSummary->current_case_status_other ?: $caseSummary->current_case_status) }}</strong></div>
+            <div class="review-field full">
+                <span>Duration of Case Pending in Court (Date of Filing to Last Hearing)</span>
+                @if ($duration)
+                    <div class="duration-summary">
+                        <div class="duration-part"><strong>{{ $duration['years'] }}</strong><span>Years</span></div>
+                        <div class="duration-part"><strong>{{ $duration['months'] }}</strong><span>Months</span></div>
+                        <div class="duration-part"><strong>{{ $duration['days'] }}</strong><span>Days</span></div>
+                        <div class="duration-part"><strong>{{ $duration['total_days'] }}</strong><span>Total Days</span></div>
+                    </div>
+                @else
+                    <strong>N/A</strong>
+                @endif
+            </div>
             <div class="review-field wide"><span>Compoundable Sections</span><strong>{{ collect($caseSummary->compoundable_sections)->implode(', ') ?: 'N/A' }}</strong></div>
             <div class="review-field wide"><span>Non-Compoundable Section</span><strong>{{ $display($caseSummary->non_compoundable_section) }}</strong></div>
+            <div class="review-field full"><span>Case Section Comments</span><p>{{ $display($caseSummary->case_section_comments) }}</p></div>
             <div class="review-field full"><span>Acts</span><div class="review-tags">@foreach($caseSummary->acts as $act)<span class="review-tag">{{ $act->title }}</span>@endforeach</div></div>
             <div class="review-field full"><span>Description of Offence</span><p>{{ $display($caseSummary->offence_subject) }}</p></div>
             <div class="review-field"><span>Pre-trial Hearings</span><strong>{{ $caseSummary->hearing_count }}</strong></div>
@@ -158,9 +197,9 @@
             @if ($caseSummary->parties->isEmpty())
                 <div class="review-empty">No party information is applicable to this summary type.</div>
             @else
-                <table class="table table-bordered review-table"><thead><tr><th>Type</th><th>Name</th><th>Sex</th><th>Age</th><th>Disability</th><th>Income</th><th>Phone</th><th>Representation</th></tr></thead><tbody>
+                <table class="table table-bordered review-table"><thead><tr><th>Type</th><th>Name</th><th>Sex</th><th>Age</th><th>Disability</th><th>Phone</th><th>Representation</th><th>Lawyer</th></tr></thead><tbody>
                     @foreach ($caseSummary->parties as $party)
-                        <tr><td>{{ ucfirst($party->party_type) }}</td><td>{{ $party->name }}</td><td>{{ $party->sex }}</td><td>{{ $display($party->age) }}</td><td>{{ $display($party->disability) }}</td><td>{{ $display($party->income) }}</td><td>{{ $display($party->phone) }}</td><td>{{ $display($party->representation_other ?: $party->representation) }}</td></tr>
+                        <tr><td>{{ $party->party_type === 'complainant' ? 'Complainant / Plaintiff' : 'Accused / Respondent' }}</td><td>{{ $party->name }}</td><td>{{ $party->sex }}</td><td>{{ $display($party->age) }}</td><td>{{ $display($party->disability) }}</td><td>{{ $display($party->phone) }}</td><td>{{ $display($party->representation_other ?: $party->representation) }}</td><td>{{ collect([$party->lawyer_name, $party->lawyer_phone])->filter()->implode(' | ') ?: 'N/A' }}</td></tr>
                     @endforeach
                 </tbody></table>
             @endif
@@ -168,10 +207,28 @@
     </div>
 
     <div class="review-section">
-        <div class="review-section-head"><h2>Barriers and Proposed Solutions</h2></div>
+        <div class="review-section-head"><h2>Barriers Preventing Progress</h2></div>
+        <div class="review-section-body">
+            <div class="detail-list">
+                @forelse($barriers as $barrier)
+                    <div class="detail-item">
+                        <h3>{{ $barrier['label'] }}</h3>
+                        @if (filled($barrier['selection'] ?? null))<div class="detail-row"><span>Selected option(s)</span><strong>{{ $barrier['selection'] }}</strong></div>@endif
+                        @if (filled($barrier['details'] ?? null))<div class="detail-row"><span>Details</span><strong>{{ $barrier['details'] }}</strong></div>@endif
+                        @if (filled($barrier['remarks'] ?? null))<div class="detail-row"><span>Remarks</span><strong>{{ $barrier['remarks'] }}</strong></div>@endif
+                    </div>
+                @empty
+                    <div class="review-empty">No barriers were identified.</div>
+                @endforelse
+            </div>
+        </div>
+    </div>
+
+    <div class="review-section">
+        <div class="review-section-head"><h2>Proposed Solutions</h2></div>
         <div class="review-section-body review-grid">
-            <div class="review-field wide"><span>Identified Barriers</span><div class="review-tags">@forelse($barriers->keys() as $label)<span class="review-tag">{{ $label }}</span>@empty<span>N/A</span>@endforelse</div></div>
-            <div class="review-field wide"><span>Proposed Solutions</span><div class="review-tags">@forelse($solutions->keys() as $label)<span class="review-tag">{{ $label }}</span>@empty<span>N/A</span>@endforelse</div></div>
+            <div class="review-field full"><span>Selected Solutions</span><div class="review-tags">@forelse($solutions->keys() as $label)<span class="review-tag">{{ $label }}</span>@empty<span>N/A</span>@endforelse</div></div>
+            @if ($caseSummary->other_solution)<div class="review-field full"><span>Other Solution Details</span><p>{{ $display($caseSummary->other_solution_specify) }}</p></div>@endif
             <div class="review-field full"><span>Remarks</span><p>{{ $display($caseSummary->solution_remarks) }}</p></div>
         </div>
     </div>
@@ -179,14 +236,19 @@
     <div class="review-section">
         <div class="review-section-head"><h2>Interventions and Disposal</h2></div>
         <div class="review-section-body">
-            <div class="table-responsive mb-3"><table class="table table-bordered review-table"><thead><tr><th>Intervention</th><th>Date</th></tr></thead><tbody>
-                @forelse($interventions as $item)<tr><td>{{ $item[0] }}</td><td>{{ $date($item[1]) }}</td></tr>@empty<tr><td colspan="2" class="text-center text-muted">No intervention dates recorded.</td></tr>@endforelse
+            <div class="table-responsive mb-3"><table class="table table-bordered review-table"><thead><tr><th>Intervention</th><th>Details / Destination</th><th>Date</th></tr></thead><tbody>
+                @forelse($interventions as $item)<tr><td>{{ $item[0] }}</td><td>{{ $display($item[2] ?? null) }}</td><td>{{ $date($item[1]) }}</td></tr>@empty<tr><td colspan="3" class="text-center text-muted">No intervention dates recorded.</td></tr>@endforelse
             </tbody></table></div>
             <div class="review-grid">
                 <div class="review-field"><span>Disposed through Mediation</span><strong>{{ $caseSummary->disposed_through_mediation ? $date($caseSummary->mediation_disposal_date) : 'No' }}</strong></div>
                 <div class="review-field"><span>Disposed by Judgment</span><strong>{{ $caseSummary->disposed_by_judgment ? $date($caseSummary->judgment_disposal_date) : 'No' }}</strong></div>
                 <div class="review-field"><span>Case Dismissed</span><strong>{{ $caseSummary->case_dismissed ? $date($caseSummary->case_dismissed_date) : 'No' }}</strong></div>
                 <div class="review-field"><span>Acquitted</span><strong>{{ $caseSummary->acquitted ? $date($caseSummary->acquittal_date) : 'No' }}</strong></div>
+                @if ($caseSummary->acquitted)<div class="review-field"><span>Acquittal Reason</span><strong>{{ $display($caseSummary->acquittal_reason) }}</strong></div>@endif
+                @if ($caseSummary->disposed_by_judgment)
+                    <div class="review-field"><span>Judgment Written and Delivered</span><strong>{{ $caseSummary->judgment_written_delivered ? 'Yes' : 'No' }}</strong></div>
+                    <div class="review-field"><span>Decree Pronounced</span><strong>{{ $caseSummary->decree_pronounced ? 'Yes' : 'No' }}</strong></div>
+                @endif
                 <div class="review-field full"><span>Judgment Details</span><p>{{ $display($caseSummary->judgment_details) }}</p></div>
             </div>
         </div>
