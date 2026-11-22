@@ -19,6 +19,9 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
+use Mpdf\Config\ConfigVariables;
+use Mpdf\Config\FontVariables;
+use Mpdf\Mpdf;
 
 class CaseSummaryController extends Controller
 {
@@ -213,14 +216,66 @@ class CaseSummaryController extends Controller
     public function show(CaseSummary $caseSummary): View
     {
         $this->authorizeCaseScope($caseSummary);
+        $this->loadCaseSummaryDetails($caseSummary);
+
+        return view('dashboard.admin.case-summary-view', compact('caseSummary'));
+    }
+
+    public function officialForm(CaseSummary $caseSummary): View
+    {
+        $this->authorizeCaseScope($caseSummary);
+        $this->loadCaseSummaryDetails($caseSummary);
+
+        return view('dashboard.admin.case-summary-official-form', compact('caseSummary'));
+    }
+
+    public function officialFormPdf(CaseSummary $caseSummary)
+    {
+        $this->authorizeCaseScope($caseSummary);
+        $this->loadCaseSummaryDetails($caseSummary);
+
+        $fontDirs = (new ConfigVariables())->getDefaults()['fontDir'];
+        $fontData = (new FontVariables())->getDefaults()['fontdata'];
+        $tempDir = storage_path('app/mpdf');
+
+        if (! is_dir($tempDir)) {
+            mkdir($tempDir, 0775, true);
+        }
+
+        $mpdf = new Mpdf([
+            'mode' => 'utf-8',
+            'format' => 'A4',
+            'orientation' => 'P',
+            'margin_top' => 8,
+            'margin_bottom' => 9,
+            'margin_left' => 8,
+            'margin_right' => 8,
+            'fontDir' => array_merge($fontDirs, [resource_path('fonts')]),
+            'fontdata' => $fontData + [
+                'solaimanlipi' => ['R' => 'SolaimanLipi.ttf', 'useOTL' => 0xFF],
+            ],
+            'default_font' => 'solaimanlipi',
+            'tempDir' => $tempDir,
+        ]);
+        $mpdf->SetTitle('Case Summary - '.$caseSummary->central_id);
+        $mpdf->SetAuthor('A2J4W MIS');
+        $mpdf->SetAutoPageBreak(true, 9);
+        $mpdf->WriteHTML(view('dashboard.admin.case-summary-official-pdf', compact('caseSummary'))->render());
+
+        return response($mpdf->Output('', 'S'), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="case-summary-'.$caseSummary->central_id.'.pdf"',
+        ]);
+    }
+
+    private function loadCaseSummaryDetails(CaseSummary $caseSummary): void
+    {
         $caseSummary->load([
             'district:id,name', 'pngo:id,name', 'court:id,name',
             'creator:id,name,full_name', 'updater:id,name,full_name',
             'dpoVerifier:id,name,full_name', 'acts:id,title,act_number,year',
             'parties', 'followUps.creator:id,name,full_name', 'attachments.uploader:id,name,full_name',
         ]);
-
-        return view('dashboard.admin.case-summary-view', compact('caseSummary'));
     }
 
     public function addFollowUp(Request $request, CaseSummary $caseSummary): RedirectResponse

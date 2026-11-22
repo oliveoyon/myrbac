@@ -110,6 +110,12 @@ Route::prefix('mne')->middleware(['auth', 'verified', 'check.password.change'])-
     Route::get('case-summary/{caseSummary}', [CaseSummaryController::class, 'show'])
         ->name('case-summaries.show')
         ->middleware('permission:View Case Summary Details');
+    Route::get('case-summary/{caseSummary}/form-view', [CaseSummaryController::class, 'officialForm'])
+        ->name('case-summaries.form-view')
+        ->middleware('permission:View Case Summary Details');
+    Route::get('case-summary/{caseSummary}/pdf', [CaseSummaryController::class, 'officialFormPdf'])
+        ->name('case-summaries.pdf')
+        ->middleware('permission:View Case Summary Details');
     Route::get('case-summary/{caseSummary}/edit', [CaseSummaryController::class, 'edit'])
         ->name('case-summaries.edit')
         ->middleware('permission:Edit Case Summary');

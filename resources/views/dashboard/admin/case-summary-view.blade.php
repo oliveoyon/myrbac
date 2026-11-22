@@ -136,6 +136,8 @@
         </div>
         <div class="review-head-actions">
             <a href="{{ route('case-summaries.index') }}" class="btn btn-outline-secondary btn-sm"><i class="fas fa-arrow-left"></i> Back</a>
+            <a href="{{ route('case-summaries.form-view', $caseSummary) }}" class="btn btn-outline-success btn-sm"><i class="fas fa-file-lines"></i> Form View</a>
+            <a href="{{ route('case-summaries.pdf', $caseSummary) }}" target="_blank" class="btn btn-success btn-sm"><i class="fas fa-file-pdf"></i> PDF</a>
             @can('Edit Case Summary')
                 @if ($caseSummary->status === 1 || auth()->user()->hasAnyRole(['Admin', 'Super Admin']))
                     <a href="{{ route('case-summaries.edit', $caseSummary) }}" class="btn btn-outline-success btn-sm"><i class="fas fa-pen"></i> Edit</a>
