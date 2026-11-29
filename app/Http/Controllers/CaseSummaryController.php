@@ -65,6 +65,82 @@ class CaseSummaryController extends Controller
         return $this->formView();
     }
 
+    public function dashboard(Request $request): View
+    {
+        $today = today();
+        $query = $request->user()->applyDistrictPngoScope(
+            CaseSummary::query(), 'case_summaries.district_id', 'case_summaries.pngo_id'
+        );
+        $counts = ['Pending' => 0, 'Pending 5+ years' => 0, 'Disposed' => 0, 'Awaiting DPO verification' => 0];
+        $barriers = [
+            'missing_documents' => 'Missing documents',
+            'absent_witnesses' => 'Absent witnesses',
+            'procedural_delays' => 'Procedural delays',
+            'adjournment_by_parties' => 'Adjournment by parties',
+            'adjournment_by_court' => 'Adjournment by court',
+            'lack_of_lawyer' => 'Lack of lawyer',
+            'lack_of_prosecutor' => 'Lack of prosecutor',
+            'pending_for_argument' => 'Pending for argument',
+            'pending_for_judgment' => 'Pending for judgment',
+            'administrative_issues' => 'Other administrative issues',
+        ];
+        $barrierCounts = array_fill_keys(array_values($barriers), 0);
+        $stages = [];
+        $oldest = [];
+        $sections = [];
+        $cutoff = $today->copy()->subYearsNoOverflow(5);
+
+        $columns = array_merge([
+            'id', 'central_id', 'status', 'current_case_status', 'last_hearing_date', 'case_filing_date',
+            'disposed_through_mediation', 'disposed_by_judgment', 'case_dismissed', 'acquitted', 'compoundable_sections',
+        ], array_keys($barriers));
+
+        foreach ($query->select($columns)->lazyById() as $case) {
+            $counts['Awaiting DPO verification'] += (int) ($case->status === CaseSummary::STATUS_SUBMITTED);
+            if ($case->disposed_through_mediation || $case->disposed_by_judgment || $case->case_dismissed || $case->acquitted) {
+                $counts['Disposed']++;
+                continue;
+            }
+            $counts['Pending']++;
+            foreach ($barriers as $field => $label) {
+                $barrierCounts[$label] += (int) $case->$field;
+            }
+            $stage = trim((string) $case->current_case_status) ?: 'Not recorded';
+            $stages[$stage] ??= ['cases' => 0, 'dated' => 0, 'days' => 0];
+            $stages[$stage]['cases']++;
+            if ($case->last_hearing_date && $case->last_hearing_date <= $today) {
+                $stages[$stage]['dated']++;
+                $stages[$stage]['days'] += (int) $case->last_hearing_date->diffInDays($today);
+            }
+            if ($case->case_filing_date && $case->case_filing_date <= $cutoff) {
+                $counts['Pending 5+ years']++;
+                $oldest[] = $case;
+                if (count($oldest) > 10) {
+                    usort($oldest, fn ($a, $b) => $a->case_filing_date <=> $b->case_filing_date ?: $a->id <=> $b->id);
+                    array_pop($oldest);
+                }
+                foreach (array_unique($case->compoundable_sections ?? []) as $section) {
+                    $sections[$section] ??= ['count' => 0, 'oldest' => $case];
+                    $sections[$section]['count']++;
+                    if ($case->case_filing_date < $sections[$section]['oldest']->case_filing_date) {
+                        $sections[$section]['oldest'] = $case;
+                    }
+                }
+            }
+        }
+
+        uasort($stages, fn ($a, $b) => $b['cases'] <=> $a['cases']);
+        arsort($barrierCounts);
+        $oldest = collect($oldest)->sortBy('case_filing_date')->take(10);
+
+        uasort($sections, fn ($a, $b) => $a['oldest']->case_filing_date <=> $b['oldest']->case_filing_date
+            ?: $b['count'] <=> $a['count']);
+        $sectionCases = new \Illuminate\Database\Eloquent\Collection(array_column($sections, 'oldest'));
+        $sectionCases->load('acts');
+
+        return view('dashboard.admin.cmis-dashboard', compact('today', 'counts', 'stages', 'barrierCounts', 'oldest', 'sections'));
+    }
+
     public function index(Request $request): View
     {
         $validated = $request->validate([
@@ -84,18 +160,19 @@ class CaseSummaryController extends Controller
 
         $query->with(['district:id,name', 'pngo:id,name', 'court:id,name', 'creator:id,name,full_name'])
             ->when($validated['search'] ?? null, function ($query, $search) {
-                $query->where(function ($nested) use ($search) {
-                    $nested->where('central_id', 'like', "%{$search}%")
-                        ->orWhere('case_number', 'like', "%{$search}%");
+                $prefix = strtr($search, ['!' => '!!', '%' => '!%', '_' => '!_']).'%';
+                $query->where(function ($nested) use ($search, $prefix) {
+                    $nested->where('central_id', $search)
+                        ->orWhereRaw("case_number LIKE ? ESCAPE '!'", [$prefix]);
                 });
             })
             ->when($validated['district_id'] ?? null, fn ($query, $districtId) => $query->where('district_id', $districtId))
             ->when($validated['pngo_id'] ?? null, fn ($query, $pngoId) => $query->where('pngo_id', $pngoId))
             ->when(isset($validated['status']), fn ($query) => $query->where('status', $validated['status']))
-            ->when($validated['from_date'] ?? null, fn ($query, $date) => $query->whereDate('summary_date', '>=', $date))
-            ->when($validated['to_date'] ?? null, fn ($query, $date) => $query->whereDate('summary_date', '<=', $date));
+            ->when($validated['from_date'] ?? null, fn ($query, $date) => $query->where('summary_date', '>=', \Illuminate\Support\Carbon::parse($date)->toDateString()))
+            ->when($validated['to_date'] ?? null, fn ($query, $date) => $query->where('summary_date', '<=', \Illuminate\Support\Carbon::parse($date)->toDateString()));
 
-        $caseSummaries = $query->latest('summary_date')->latest('id')->paginate(20)->withQueryString();
+        $caseSummaries = $query->latest('summary_date')->latest('id')->cursorPaginate(20)->withQueryString();
         $scope = $this->entryScopeOptions();
 
         return view('dashboard.admin.case-summary-management', [

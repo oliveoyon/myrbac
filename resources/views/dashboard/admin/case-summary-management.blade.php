@@ -63,7 +63,7 @@
         <div class="summary-filter-grid">
             <div class="filter-search">
                 <label for="summary_search">Central ID or Case Number</label>
-                <input id="summary_search" name="search" class="form-control form-control-sm" value="{{ request('search') }}">
+                <input id="summary_search" name="search" class="form-control form-control-sm" value="{{ request('search') }}" placeholder="Full ID or start of case number">
             </div>
             <div>
                 <label for="summary_district">District</label>
@@ -137,8 +137,8 @@
         </div>
         @if ($caseSummaries->hasPages())
             <div class="summary-pagination">
-                <small class="text-muted">Showing {{ $caseSummaries->firstItem() }}–{{ $caseSummaries->lastItem() }} of {{ $caseSummaries->total() }}</small>
-                {{ $caseSummaries->links('pagination::bootstrap-5') }}
+                <small class="text-muted">{{ $caseSummaries->count() }} cases on this page</small>
+                {{ $caseSummaries->links('pagination::simple-bootstrap-5') }}
             </div>
         @endif
     </div>

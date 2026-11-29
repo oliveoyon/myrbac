@@ -189,6 +189,7 @@
                     <li><a class="nav-link nav-sublink" href="{{ route('case-summaries.create') }}"><i class="fas fa-file-alt"></i><span class="nav-text">Case Summary Form</span></a></li>
                     @endcan
                     @can('View Case Summary Management')
+                    <li><a class="nav-link nav-sublink" href="{{ route('case-summaries.dashboard') }}"><i class="fas fa-chart-column"></i><span class="nav-text">CMIS Dashboard</span></a></li>
                     <li><a class="nav-link nav-sublink" href="{{ route('case-summaries.index') }}"><i class="fas fa-table-list"></i><span class="nav-text">Case Summary Management</span></a></li>
                     @endcan
                     @can('View Formal Cases Form')

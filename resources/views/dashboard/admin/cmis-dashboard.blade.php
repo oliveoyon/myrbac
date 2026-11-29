@@ -1,0 +1,169 @@
+@extends('dashboard.layouts.admin-layout')
+
+@section('title', 'CMIS Dashboard')
+
+@push('styles')
+<style>
+    .cmis-hero { padding: 18px 20px; border: 1px solid #d8e5df; border-inline-start: 5px solid #2f7d62; border-radius: 8px; background: #f7fbf8; }
+    .cmis-stat { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; min-height: 96px; padding: 14px; border: 1px solid #e2e8f0; border-bottom: 4px solid var(--accent); border-radius: 8px; background: #fff; box-shadow: 0 8px 18px rgba(16, 24, 40, .05); overflow-wrap: anywhere; }
+    .cmis-stat-icon { display: grid; place-items: center; flex: 0 0 34px; height: 34px; border-radius: 8px; color: var(--accent); background: var(--tint); }
+    .cmis-panel { min-width: 0; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; box-shadow: 0 8px 18px rgba(16, 24, 40, .05); overflow: hidden; }
+    .cmis-panel-title { padding: 14px 16px; margin: 0; border-bottom: 1px solid #e2e8f0; background: #f8faf9; font-weight: 700; }
+    .cmis-panel .table-responsive { padding: 12px; }
+    .cmis-panel .table { margin: 0; font-size: 13px; }
+    .cmis-panel .table thead th { background: #f8fafc; color: #374151; }
+    @media (max-width: 380px) { .cmis-stat { padding: 10px; } .cmis-stat-icon { flex-basis: 26px; height: 26px; } }
+    .cmis-section-number { display: inline-block; padding: 3px 8px; border-radius: 4px; background: #e7f3ed; color: #245744; font-weight: 700; white-space: nowrap; }
+    .cmis-chart { display: grid; gap: 12px; padding: 14px; }
+    .cmis-chart-row { display: grid; gap: 4px; min-width: 0; }
+    .cmis-chart-label { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: .875rem; overflow-wrap: anywhere; }
+    .cmis-track { height: 8px; overflow: hidden; border-radius: 4px; background: #edf1f0; }
+    .cmis-fill { height: 100%; border-radius: inherit; background: #43836d; }
+    .cmis-fill.section { background: #617fa5; }
+</style>
+@endpush
+
+@section('content')
+<section class="container-fluid px-0">
+    <header class="cmis-hero d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
+        <div>
+            <h1 class="h4 mb-1">CMIS Dashboard</h1>
+            <p class="text-muted mb-0">Case Summary records as of {{ $today->format('j M Y') }} · All verification statuses</p>
+        </div>
+        <a class="btn btn-sm btn-outline-success" href="{{ route('case-summaries.index') }}">Case Summary Management</a>
+    </header>
+    <div class="row g-2 mb-4">
+        @foreach (array_keys($counts) as $index => $label)
+            <div class="col-6 col-lg-3">
+                <div class="cmis-stat h-100" style="{{ ['--accent:#2f7d62;--tint:#e8f5ee', '--accent:#94681d;--tint:#fff7e5', '--accent:#315cae;--tint:#edf3ff', '--accent:#8b4c77;--tint:#fbf0f7'][$index] }}">
+                    <div>
+                        <div class="small fw-semibold text-muted">{{ $label }}</div>
+                        <strong class="fs-4">{{ number_format($counts[$label]) }}</strong>
+                    </div>
+                    <span class="cmis-stat-icon" aria-hidden="true"><i class="fas {{ ['fa-briefcase', 'fa-clock', 'fa-check', 'fa-clipboard-check'][$index] }}"></i></span>
+                </div>
+            </div>
+        @endforeach
+    </div>
+    @php
+        $filingAge = fn ($date) => $date->diff($today)->format('%yY-%mM-%dD');
+        $filingDays = fn ($date) => number_format((int) $date->diffInDays($today));
+        $stageChart = array_slice($stages, 0, 6, true);
+        $sectionChart = $sections;
+        uasort($sectionChart, fn ($a, $b) => $b['count'] <=> $a['count']);
+        $sectionChart = array_slice($sectionChart, 0, 6, true);
+        $charts = [
+            ['Top Court Stages by Pending Cases', array_column($stageChart, 'cases', null), array_keys($stageChart), ''],
+            ['Top Sections by Pending Cases Aged 5+ Years', array_column($sectionChart, 'count', null), array_map(fn ($number) => 'Section '.$number, array_keys($sectionChart)), 'section'],
+        ];
+    @endphp
+    <div class="row g-3 mb-4">
+        @foreach ($charts as [$title, $values, $labels, $tone])
+            <div class="col-lg-6">
+                <section class="cmis-panel h-100">
+                    <h2 class="h6 cmis-panel-title">{{ $title }}</h2>
+                    <div class="cmis-chart">
+                        @php($scale = max([1, ...$values]))
+                        @forelse ($values as $index => $value)
+                            <div class="cmis-chart-row">
+                                <div class="cmis-chart-label"><span>{{ $labels[$index] }}</span><strong>{{ number_format($value) }}</strong></div>
+                                <div class="cmis-track" aria-hidden="true"><div class="cmis-fill {{ $tone }}" style="width: {{ 100 * $value / $scale }}%"></div></div>
+                            </div>
+                        @empty
+                            <p class="text-muted small mb-0">No matching cases in scope.</p>
+                        @endforelse
+                    </div>
+                </section>
+            </div>
+        @endforeach
+    </div>
+    <div class="row g-4 mb-4">
+        <div class="col-lg-7"><section class="cmis-panel h-100">
+            <h2 class="h6 cmis-panel-title">Pending Cases by Court Stage</h2>
+            <div class="table-responsive">
+                <table class="table table-bordered table-striped table-sm align-middle">
+                    <thead><tr><th scope="col">Current stage</th><th scope="col" class="text-end">Cases</th><th scope="col" class="text-end">Average days since last hearing</th></tr></thead>
+                    <tbody>
+                        @forelse ($stages as $stage => $stats)
+                            <tr><th scope="row" class="fw-normal">{{ $stage }}</th><td class="text-end">{{ number_format($stats['cases']) }}</td><td class="text-end">{{ $stats['dated'] ? number_format($stats['days'] / $stats['dated']) : 'Not recorded' }} <small class="text-muted">({{ $stats['dated'] }} dated)</small></td></tr>
+                        @empty
+                            <tr><td colspan="3" class="text-muted">No pending cases in scope.</td></tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+        </section></div>
+        <div class="col-lg-5"><section class="cmis-panel h-100">
+            <h2 class="h6 cmis-panel-title">Recorded Barriers in Pending Cases</h2>
+            <div class="px-3 py-3">
+            @forelse (array_filter($barrierCounts) as $label => $count)
+                <div class="mb-2">
+                    <div class="d-flex justify-content-between gap-2 small"><span>{{ $label }}</span><strong>{{ number_format($count) }}</strong></div>
+                    <progress class="w-100" style="accent-color:#39735d" max="{{ $counts['Pending'] }}" value="{{ $count }}" aria-label="{{ $label }}"></progress>
+                </div>
+            @empty
+                <p class="small text-muted">No barriers recorded in scope.</p>
+            @endforelse
+            </div>
+        </section></div>
+    </div>
+    <section class="cmis-panel mb-4">
+        <h2 class="h6 cmis-panel-title">Oldest Pending Cases (5+ Years)</h2>
+        <div class="table-responsive">
+            <table class="table table-bordered table-striped table-sm align-middle">
+                <thead><tr><th scope="col">Central ID</th><th scope="col">Filed</th><th scope="col">Current stage</th><th scope="col" class="text-end">Time since filing</th></tr></thead>
+                <tbody>
+                    @forelse ($oldest as $case)
+                        <tr>
+                            <td class="text-nowrap">
+                                @can('View Case Summary Details')
+                                    <a href="{{ route('case-summaries.show', $case) }}">{{ $case->central_id }}</a>
+                                @else
+                                    {{ $case->central_id }}
+                                @endcan
+                            </td>
+                            <td class="text-nowrap">{{ $case->case_filing_date->format('j M Y') }}</td>
+                            <td>{{ $case->current_case_status ?: 'Not recorded' }}</td>
+                            <td class="text-end text-nowrap"><strong>{{ $filingAge($case->case_filing_date) }}</strong><small class="d-block text-muted">{{ $filingDays($case->case_filing_date) }} days</small></td>
+                        </tr>
+                    @empty
+                        <tr><td colspan="4" class="text-muted">No pending cases filed five or more years ago.</td></tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+    </section>
+    <section class="cmis-panel mb-4">
+        <header class="cmis-panel-title d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <h2 class="h6 mb-0"><i class="fas fa-scale-balanced text-success me-1" aria-hidden="true"></i> Oldest Pending Cases by Compoundable Section</h2>
+            <span class="cmis-section-number">5+ years</span>
+        </header>
+        <div class="table-responsive">
+            <table class="table table-bordered table-striped table-sm align-middle">
+                <thead><tr><th scope="col">Section</th><th scope="col">Oldest case</th><th scope="col">Acts on oldest case</th><th scope="col" class="text-end">Time since filing</th><th scope="col" class="text-end">Pending 5+ years</th></tr></thead>
+                <tbody>
+                    @forelse ($sections as $number => $stats)
+                        @php($case = $stats['oldest'])
+                        <tr>
+                            <th scope="row"><span class="cmis-section-number">Section {{ $number }}</span></th>
+                            <td class="text-nowrap">
+                                @can('View Case Summary Details')
+                                    <a href="{{ route('case-summaries.show', $case) }}">{{ $case->central_id }}</a>
+                                @else
+                                    {{ $case->central_id }}
+                                @endcan
+                                <small class="d-block text-muted">{{ $case->case_filing_date->format('j M Y') }}</small>
+                            </td>
+                            <td>{{ $case->acts->pluck('title')->implode('; ') ?: 'Not recorded' }}</td>
+                            <td class="text-end text-nowrap"><strong>{{ $filingAge($case->case_filing_date) }}</strong><small class="d-block text-muted">{{ $filingDays($case->case_filing_date) }} days</small></td>
+                            <td class="text-end fw-semibold">{{ number_format($stats['count']) }}</td>
+                        </tr>
+                    @empty
+                        <tr><td colspan="5" class="text-muted">No pending cases aged 5+ years with a recorded compoundable section.</td></tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+    </section>
+</section>
+@endsection
