@@ -36,6 +36,7 @@ Route::get('privacy-policy', function () {
 Route::prefix('mne')->middleware(['auth', 'verified', 'check.password.change'])->group(function () {
 
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard.index')->middleware('permission:Admin Dashboard');
+    Route::view('/workspace', 'dashboard.admin.workspace')->name('workspace');
     Route::get('/dashboard-2', [DashboardController::class, 'dashboardTwo'])->name('dashboard.two')->middleware('permission:View Dashboard 2');
     Route::get('/todos', [TodoController::class, 'index'])->name('todos.index')->middleware('permission:View ToDo List');
     Route::post('/todos', [TodoController::class, 'store'])->name('todos.store')->middleware('permission:Create ToDo Task');

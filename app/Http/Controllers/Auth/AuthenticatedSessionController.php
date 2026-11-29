@@ -28,7 +28,16 @@ class AuthenticatedSessionController extends Controller
 
         $request->session()->regenerate();
 
-        return redirect()->intended(route('dashboard.index', absolute: false));
+        if ($request->user()->can('Admin Dashboard')) {
+            return redirect()->intended(route('dashboard.index', absolute: false));
+        }
+
+        $intended = $request->session()->get('url.intended');
+        if (is_string($intended) && rtrim((string) parse_url($intended, PHP_URL_PATH), '/') === route('dashboard.index', absolute: false)) {
+            $request->session()->forget('url.intended');
+        }
+
+        return redirect()->intended(route('workspace', absolute: false));
     }
 
     /**
