@@ -181,7 +181,7 @@
             </li>
             @endcanany
 
-            @canany(['View Case Summary Form', 'View Case Summary Management', 'View CMIS Dashboard', 'View Formal Cases Form'])
+            @canany(['View Case Summary Form', 'View Case Summary Management', 'View CMIS Dashboard'])
             <li class="has-submenu">
                 <a class="nav-link submenu-toggle" href="#" aria-expanded="false"><i class="fas fa-folder-open"></i><span class="nav-text">Case Management</span><i class="fas fa-chevron-down menu-chevron"></i></a>
                 <ul class="submenu">
@@ -194,9 +194,6 @@
                     @can('View Case Summary Management')
                     <li><a class="nav-link nav-sublink" href="{{ route('case-summaries.index') }}"><i class="fas fa-table-list"></i><span class="nav-text">Case Summary Management</span></a></li>
                     @endcan
-                    @can('View Formal Cases Form')
-                    <li><a class="nav-link nav-sublink" href="{{ route('plc.form') }}"><i class="fas fa-scale-balanced"></i><span class="nav-text">Paralegal Aid Clinic</span></a></li>
-                    @endcan
                 </ul>
             </li>
             @endcanany
@@ -208,7 +205,8 @@
                 $canShowFormalCaseImport = auth()->user()->can('View Formal Case Import Page') && auth()->user()->can('Import Formal Cases');
                 $canShowLsidImport = auth()->user()->can('View LSID Import Page') && auth()->user()->can('Import LSID Registers');
                 $canShowEndorsedResults = auth()->user()->can('View Endorsed Result Documents');
-                $canShowCentralIdMenu = $canShowCentralIdForm || $canShowLsidRegister || $canShowLsidManagement || $canShowFormalCaseImport || $canShowLsidImport || $canShowEndorsedResults;
+                $canShowPlcForm = auth()->user()->can('View Formal Cases Form');
+                $canShowCentralIdMenu = $canShowCentralIdForm || $canShowPlcForm || $canShowLsidRegister || $canShowLsidManagement || $canShowFormalCaseImport || $canShowLsidImport || $canShowEndorsedResults;
             @endphp
             @if($canShowCentralIdMenu)
             <li class="has-submenu">
@@ -216,6 +214,9 @@
                 <ul class="submenu">
                     @if($canShowCentralIdForm)
                     <li><a class="nav-link nav-sublink" href="{{ route('form.index') }}"><i class="fas fa-database"></i><span class="nav-text">Central ID Form</span></a></li>
+                    @endif
+                    @if($canShowPlcForm)
+                    <li><a class="nav-link nav-sublink" href="{{ route('plc.form') }}"><i class="fas fa-scale-balanced"></i><span class="nav-text">Paralegal Aid Clinic</span></a></li>
                     @endif
                     @if($canShowLsidRegister)
                     <li><a class="nav-link nav-sublink" href="{{ route('lsid-register.index') }}"><i class="fas fa-info-circle"></i><span class="nav-text">LSID Register</span></a></li>
