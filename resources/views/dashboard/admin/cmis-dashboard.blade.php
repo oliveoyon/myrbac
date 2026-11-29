@@ -30,7 +30,9 @@
             <h1 class="h4 mb-1">CMIS Dashboard</h1>
             <p class="text-muted mb-0">Case Summary records as of {{ $today->format('j M Y') }} · All verification statuses</p>
         </div>
-        <a class="btn btn-sm btn-outline-success" href="{{ route('case-summaries.index') }}">Case Summary Management</a>
+        @can('View Case Summary Management')
+            <a class="btn btn-sm btn-outline-success" href="{{ route('case-summaries.index') }}">Case Summary Management</a>
+        @endcan
     </header>
     <div class="row g-2 mb-4">
         @foreach (array_keys($counts) as $index => $label)
