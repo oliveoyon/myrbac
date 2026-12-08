@@ -68,9 +68,10 @@ class CaseSummaryController extends Controller
     public function dashboard(Request $request): View
     {
         $today = today();
-        $query = $request->user()->applyDistrictPngoScope(
-            CaseSummary::query(), 'case_summaries.district_id', 'case_summaries.pngo_id'
-        );
+        [$query, $districtId, $districtScope] = $this->cmisScope($request);
+        $districts = District::query()
+            ->whereIn('id', $districtScope->select('case_summaries.district_id')->distinct())
+            ->orderBy('name')->pluck('name', 'id');
         $counts = ['Pending' => 0, 'Pending 5+ years' => 0, 'Disposed' => 0, 'Awaiting DPO verification' => 0];
         $barriers = [
             'missing_documents' => 'Missing documents',
@@ -88,20 +89,48 @@ class CaseSummaryController extends Controller
         $stages = [];
         $oldest = [];
         $sections = [];
+        $sectionMix = ['Compoundable only' => 0, 'Non-compoundable only' => 0, 'Both' => 0, 'Not recorded' => 0];
+        $ageBands = ['Under 1 year' => 0, '1 to under 3 years' => 0, '3 to under 5 years' => 0, '5+ years' => 0, 'Missing or future filing date' => 0];
         $cutoff = $today->copy()->subYearsNoOverflow(5);
+        $oneYear = $today->copy()->subYearsNoOverflow(1);
+        $threeYears = $today->copy()->subYearsNoOverflow(3);
+        $courtBacklog = $this->cmisPending(clone $query)
+            ->leftJoin('courts', 'courts.id', '=', 'case_summaries.court_id')
+            ->selectRaw('case_summaries.district_id, case_summaries.court_id, courts.name as court_name, COUNT(*) as pending')
+            ->selectRaw('SUM(CASE WHEN case_filing_date <= ? THEN 1 ELSE 0 END) as long_pending', [$cutoff->toDateString()])
+            ->groupBy('case_summaries.district_id', 'case_summaries.court_id', 'courts.name')
+            ->orderByDesc('long_pending')->orderByDesc('pending')->orderBy('case_summaries.district_id')->orderBy('case_summaries.court_id')
+            ->simplePaginate(15, ['*'], 'court_page')->withQueryString();
 
         $columns = array_merge([
             'id', 'central_id', 'status', 'current_case_status', 'last_hearing_date', 'case_filing_date',
-            'disposed_through_mediation', 'disposed_by_judgment', 'case_dismissed', 'acquitted', 'compoundable_sections',
+            'disposed_through_mediation', 'disposed_by_judgment', 'case_dismissed', 'acquitted', 'compoundable_sections', 'non_compoundable_section',
         ], array_keys($barriers));
 
         foreach ($query->select($columns)->lazyById() as $case) {
+            $compoundable = !empty($case->compoundable_sections);
+            $nonCompoundable = filled($case->non_compoundable_section);
+            $sectionClassification = match (true) {
+                $compoundable && $nonCompoundable => 'Both',
+                $compoundable => 'Compoundable only',
+                $nonCompoundable => 'Non-compoundable only',
+                default => 'Not recorded',
+            };
+            $sectionMix[$sectionClassification]++;
             $counts['Awaiting DPO verification'] += (int) ($case->status === CaseSummary::STATUS_SUBMITTED);
             if ($case->disposed_through_mediation || $case->disposed_by_judgment || $case->case_dismissed || $case->acquitted) {
                 $counts['Disposed']++;
                 continue;
             }
             $counts['Pending']++;
+            $filed = $case->case_filing_date;
+            $ageBands[match (true) {
+                !$filed || $filed > $today => 'Missing or future filing date',
+                $filed <= $cutoff => '5+ years',
+                $filed <= $threeYears => '3 to under 5 years',
+                $filed <= $oneYear => '1 to under 3 years',
+                default => 'Under 1 year',
+            }]++;
             foreach ($barriers as $field => $label) {
                 $barrierCounts[$label] += (int) $case->$field;
             }
@@ -114,6 +143,7 @@ class CaseSummaryController extends Controller
             }
             if ($case->case_filing_date && $case->case_filing_date <= $cutoff) {
                 $counts['Pending 5+ years']++;
+                $case->section_classification = $sectionClassification;
                 $oldest[] = $case;
                 if (count($oldest) > 10) {
                     usort($oldest, fn ($a, $b) => $a->case_filing_date <=> $b->case_filing_date ?: $a->id <=> $b->id);
@@ -138,7 +168,51 @@ class CaseSummaryController extends Controller
         $sectionCases = new \Illuminate\Database\Eloquent\Collection(array_column($sections, 'oldest'));
         $sectionCases->load('acts');
 
-        return view('dashboard.admin.cmis-dashboard', compact('today', 'counts', 'stages', 'barrierCounts', 'oldest', 'sections'));
+        return view('dashboard.admin.cmis-dashboard', compact('today', 'counts', 'stages', 'barrierCounts', 'oldest', 'sections', 'sectionMix', 'ageBands', 'districts', 'districtId', 'courtBacklog'));
+    }
+
+    public function dashboardSectionCases(Request $request): View
+    {
+        $section = $request->validate(['section' => ['required', 'string', 'max:20']])['section'];
+        $today = today();
+        [$query, $districtId] = $this->cmisScope($request);
+        $query->where('case_filing_date', '<=', $today->copy()->subYearsNoOverflow(5)->toDateString())
+            ->where(function ($query) use ($section) {
+                $query->whereJsonContains('compoundable_sections', $section);
+                if (ctype_digit($section) && (string) (int) $section === $section) {
+                    $query->orWhereJsonContains('compoundable_sections', (int) $section);
+                }
+            });
+
+        $cases = $this->cmisPending($query)->select('id', 'central_id', 'case_filing_date', 'current_case_status')
+            ->orderBy('case_filing_date')->orderBy('id')->cursorPaginate(20)->withQueryString();
+
+        return view('dashboard.admin.cmis-section-cases', compact('cases', 'section', 'today', 'districtId'));
+    }
+
+    private function cmisScope(Request $request): array
+    {
+        $district = $request->validate(['district_id' => ['nullable', 'integer', 'min:1']])['district_id'] ?? null;
+        $user = $request->user();
+        $allowed = $user->accessibleDistrictIds();
+        abort_if($district !== null && $allowed !== null && !in_array((int) $district, array_map('intval', $allowed), true), 403);
+
+        $query = $user->applyDistrictPngoScope(CaseSummary::query(), 'case_summaries.district_id', 'case_summaries.pngo_id');
+        $districtScope = clone $query;
+        if ($district !== null) {
+            $query->where('case_summaries.district_id', $district);
+        }
+
+        return [$query, $district, $districtScope];
+    }
+
+    private function cmisPending($query)
+    {
+        foreach (['disposed_through_mediation', 'disposed_by_judgment', 'case_dismissed', 'acquitted'] as $field) {
+            $query->where(fn ($query) => $query->where($field, false)->orWhereNull($field));
+        }
+
+        return $query;
     }
 
     public function index(Request $request): View

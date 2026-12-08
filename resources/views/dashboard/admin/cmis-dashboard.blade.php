@@ -20,6 +20,7 @@
     .cmis-track { height: 8px; overflow: hidden; border-radius: 4px; background: #edf1f0; }
     .cmis-fill { height: 100%; border-radius: inherit; background: #43836d; }
     .cmis-fill.section { background: #617fa5; }
+    .cmis-canvas { position: relative; height: 220px; min-width: 0; }
 </style>
 @endpush
 
@@ -34,6 +35,22 @@
             <a class="btn btn-sm btn-outline-success" href="{{ route('case-summaries.index') }}">Case Summary Management</a>
         @endcan
     </header>
+    @if ($districts->count() > 1)
+        <form class="d-flex flex-wrap align-items-end gap-2 mb-3" method="get" action="{{ route('case-summaries.dashboard') }}">
+            <div>
+                <label class="form-label small mb-1" for="cmis-district">District</label>
+                <select class="form-select form-select-sm" id="cmis-district" name="district_id">
+                    <option value="">All districts in scope</option>
+                    @foreach ($districts as $id => $name)
+                        <option value="{{ $id }}" @selected((string) $districtId === (string) $id)>{{ $name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <button class="btn btn-sm btn-success" type="submit">Apply</button>
+        </form>
+    @elseif ($districts->count() === 1)
+        <p class="small text-muted">District: <strong>{{ $districts->first() }}</strong></p>
+    @endif
     <div class="row g-2 mb-4">
         @foreach (array_keys($counts) as $index => $label)
             <div class="col-6 col-lg-3">
@@ -59,6 +76,42 @@
             ['Top Sections by Pending Cases Aged 5+ Years', array_column($sectionChart, 'count', null), array_map(fn ($number) => 'Section '.$number, array_keys($sectionChart)), 'section'],
         ];
     @endphp
+    @php
+        $courtChart = $courtBacklog->onFirstPage()
+            ? $courtBacklog->getCollection()->take(6)->mapWithKeys(fn ($row) => [
+                ($districts[$row->district_id] ?? 'District '.$row->district_id).' / '.($row->court_name ?? 'Court not recorded').' #'.$row->court_id => (int) $row->long_pending,
+            ])->all() : [];
+        $visuals = [
+            ['cmis-section-mix', 'Recorded Section Mix · All Cases', 'doughnut', $sectionMix],
+            ['cmis-pending-age', 'Pending Cases by Age', 'bar', $ageBands],
+            ['cmis-barriers', 'Top Recorded Barriers · Pending Cases', 'bar', array_slice(array_filter($barrierCounts), 0, 6, true)],
+        ];
+        if (array_sum($courtChart)) {
+            $visuals[] = ['cmis-court-backlog', 'Courts with the Most Pending Cases Aged 5+ Years', 'bar', $courtChart];
+        }
+    @endphp
+    <div class="row g-3 mb-4">
+        @foreach ($visuals as [$id, $title, $type, $series])
+            <div class="col-md-6 col-xl-4">
+                <section class="cmis-panel h-100">
+                    <h2 class="h6 cmis-panel-title">{{ $title }}</h2>
+                    <div class="cmis-chart">
+                        @if (array_sum($series))
+                            <div class="cmis-canvas" hidden><canvas id="{{ $id }}" aria-hidden="true"></canvas></div>
+                            @foreach ($series as $label => $count)
+                                <div class="cmis-chart-label">
+                                    <span>{{ $label }}</span>
+                                    <strong>{{ number_format($count) }}@if ($type === 'doughnut') ({{ number_format(100 * $count / array_sum($series), 1) }}%)@endif</strong>
+                                </div>
+                            @endforeach
+                        @else
+                            <p class="text-muted small mb-0">No matching cases in scope.</p>
+                        @endif
+                    </div>
+                </section>
+            </div>
+        @endforeach
+    </div>
     <div class="row g-3 mb-4">
         @foreach ($charts as [$title, $values, $labels, $tone])
             <div class="col-lg-6">
@@ -109,11 +162,33 @@
             </div>
         </section></div>
     </div>
+    <section class="cmis-panel mb-4" id="court-backlog">
+        <h2 class="h6 cmis-panel-title">Pending Caseload by District and Court</h2>
+        <div class="table-responsive">
+            <table class="table table-bordered table-striped table-sm align-middle">
+                <thead><tr><th scope="col">District</th><th scope="col">Court</th><th scope="col" class="text-end">Pending</th><th scope="col" class="text-end">Pending 5+ years</th><th scope="col" class="text-end">Share pending 5+ years</th></tr></thead>
+                <tbody>
+                    @forelse ($courtBacklog as $row)
+                        <tr>
+                            <td>{{ $districts[$row->district_id] ?? 'Not recorded' }}</td>
+                            <td>{{ $row->court_name ?? 'Not recorded' }}</td>
+                            <td class="text-end">{{ number_format($row->pending) }}</td>
+                            <td class="text-end">{{ number_format($row->long_pending) }}</td>
+                            <td class="text-end">{{ number_format(100 * $row->long_pending / $row->pending, 1) }}%</td>
+                        </tr>
+                    @empty
+                        <tr><td colspan="5" class="text-muted">No pending cases in scope.</td></tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+        <div class="px-3">{{ $courtBacklog->fragment('court-backlog')->links('pagination::simple-bootstrap-5') }}</div>
+    </section>
     <section class="cmis-panel mb-4">
         <h2 class="h6 cmis-panel-title">Oldest Pending Cases (5+ Years)</h2>
         <div class="table-responsive">
             <table class="table table-bordered table-striped table-sm align-middle">
-                <thead><tr><th scope="col">Central ID</th><th scope="col">Filed</th><th scope="col">Current stage</th><th scope="col" class="text-end">Time since filing</th></tr></thead>
+                <thead><tr><th scope="col">Central ID</th><th scope="col">Filed</th><th scope="col">Current stage</th><th scope="col">Section Classification</th><th scope="col" class="text-end">Time since filing</th></tr></thead>
                 <tbody>
                     @forelse ($oldest as $case)
                         <tr>
@@ -126,10 +201,11 @@
                             </td>
                             <td class="text-nowrap">{{ $case->case_filing_date->format('j M Y') }}</td>
                             <td>{{ $case->current_case_status ?: 'Not recorded' }}</td>
+                            <td>{{ $case->section_classification }}</td>
                             <td class="text-end text-nowrap"><strong>{{ $filingAge($case->case_filing_date) }}</strong><small class="d-block text-muted">{{ $filingDays($case->case_filing_date) }} days</small></td>
                         </tr>
                     @empty
-                        <tr><td colspan="4" class="text-muted">No pending cases filed five or more years ago.</td></tr>
+                        <tr><td colspan="5" class="text-muted">No pending cases filed five or more years ago.</td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -158,7 +234,7 @@
                             </td>
                             <td>{{ $case->acts->pluck('title')->implode('; ') ?: 'Not recorded' }}</td>
                             <td class="text-end text-nowrap"><strong>{{ $filingAge($case->case_filing_date) }}</strong><small class="d-block text-muted">{{ $filingDays($case->case_filing_date) }} days</small></td>
-                            <td class="text-end fw-semibold">{{ number_format($stats['count']) }}</td>
+                            <td class="text-end fw-semibold"><a href="{{ route('case-summaries.dashboard-section', ['section' => $number, 'district_id' => $districtId]) }}" aria-label="View {{ $stats['count'] }} pending cases for section {{ $number }}">{{ number_format($stats['count']) }}</a></td>
                         </tr>
                     @empty
                         <tr><td colspan="5" class="text-muted">No pending cases aged 5+ years with a recorded compoundable section.</td></tr>
@@ -169,3 +245,32 @@
     </section>
 </section>
 @endsection
+
+@push('scripts')
+<script>
+    (() => {
+        if (typeof Chart === 'undefined') return;
+
+        const colors = ['#43836d', '#617fa5', '#b38337', '#956581', '#8c9a9a', '#768b56'];
+        for (const [id, , type, series] of {{ Illuminate\Support\Js::from($visuals) }}) {
+            const canvas = document.getElementById(id);
+            if (!canvas) continue;
+
+            canvas.parentElement.hidden = false;
+            new Chart(canvas, {
+                type,
+                data: {
+                    labels: Object.keys(series),
+                    datasets: [{data: Object.values(series), backgroundColor: colors, borderRadius: type === 'bar' ? 4 : 0}]
+                },
+                options: {
+                    maintainAspectRatio: false,
+                    indexAxis: 'y',
+                    plugins: {legend: {display: false}},
+                    ...(type === 'bar' ? {scales: {x: {beginAtZero: true, ticks: {precision: 0}}}} : {})
+                }
+            });
+        }
+    })();
+</script>
+@endpush

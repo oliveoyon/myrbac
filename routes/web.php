@@ -108,6 +108,9 @@ Route::prefix('mne')->middleware(['auth', 'verified', 'check.password.change'])-
     Route::get('cmis-dashboard', [CaseSummaryController::class, 'dashboard'])
         ->name('case-summaries.dashboard')
         ->middleware('permission:View CMIS Dashboard');
+    Route::get('cmis-dashboard/section-cases', [CaseSummaryController::class, 'dashboardSectionCases'])
+        ->name('case-summaries.dashboard-section')
+        ->middleware('permission:View CMIS Dashboard');
     Route::get('case-summary-management', [CaseSummaryController::class, 'index'])
         ->name('case-summaries.index')
         ->middleware('permission:View Case Summary Management');
