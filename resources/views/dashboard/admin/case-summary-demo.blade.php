@@ -1294,6 +1294,17 @@
                                     <input type="text" id="current_case_status_other" name="current_case_status_other"
                                         class="form-control">
                                 </div>
+                                @if ($isEdit)
+                                    <div class="col-md-6">
+                                        <label class="field-label" for="stage_effective_date">Status change date <small>Required when the status changes</small></label>
+                                        <input class="form-control @error('stage_effective_date') is-invalid @enderror" id="stage_effective_date"
+                                            type="date" name="stage_effective_date" max="{{ today()->toDateString() }}"
+                                            value="{{ old('stage_effective_date') }}">
+                                        @error('stage_effective_date')
+                                            <div class="invalid-feedback">{{ $message }}</div>
+                                        @enderror
+                                    </div>
+                                @endif
                                 <div class="col-md-4">
                                     <label class="field-label" for="hearing_count">2.4 Number of Hearings in Pre-trial
                                         <span class="text-danger">*</span> <small>বিচার-পূর্ব শুনানীর সংখ্যা (চার্জ গঠনের

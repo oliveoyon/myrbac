@@ -89,6 +89,12 @@
         if (array_sum($courtChart)) {
             $visuals[] = ['cmis-court-backlog', 'Courts with the Most Pending Cases Aged 5+ Years', 'bar', $courtChart];
         }
+        $visuals[] = ['cmis-stage-days', 'Median Days in Current Stage', 'bar', $historyVisuals['medians']];
+        $visuals[] = ['cmis-hearings', 'Recorded Hearings by Month', 'bar', $historyVisuals['hearings']];
+        $visuals[] = ['cmis-adjournments', 'Recorded Adjournments by Month', 'bar', $historyVisuals['adjournments']];
+        if (auth()->user()->can('View Case Summary Details')) {
+            $visuals[] = ['cmis-reasons', 'Top Recorded Adjournment Reasons (Last 6 Calendar Months)', 'bar', $historyVisuals['reasons']];
+        }
     @endphp
     <div class="row g-3 mb-4">
         @foreach ($visuals as [$id, $title, $type, $series])
@@ -96,12 +102,15 @@
                 <section class="cmis-panel h-100">
                     <h2 class="h6 cmis-panel-title">{{ $title }}</h2>
                     <div class="cmis-chart">
-                        @if (array_sum($series))
+                        @if ($id === 'cmis-stage-days')
+                            <p class="small text-muted mb-0">{{ number_format($historyVisuals['covered']) }} pending cases with a matching stage start; {{ number_format($historyVisuals['missing']) }} without one.</p>
+                        @endif
+                        @if (array_sum($series) || ($id === 'cmis-stage-days' && count($series)))
                             <div class="cmis-canvas" hidden><canvas id="{{ $id }}" aria-hidden="true"></canvas></div>
                             @foreach ($series as $label => $count)
                                 <div class="cmis-chart-label">
                                     <span>{{ $label }}</span>
-                                    <strong>{{ number_format($count) }}@if ($type === 'doughnut') ({{ number_format(100 * $count / array_sum($series), 1) }}%)@endif</strong>
+                                    <strong>{{ number_format($count, $id === 'cmis-stage-days' ? 1 : 0) }}@if ($id === 'cmis-stage-days') days @endif @if ($type === 'doughnut') ({{ number_format(100 * $count / array_sum($series), 1) }}%)@endif</strong>
                                 </div>
                             @endforeach
                         @else
@@ -118,7 +127,9 @@
                 <section class="cmis-panel h-100">
                     <h2 class="h6 cmis-panel-title">{{ $title }}</h2>
                     <div class="cmis-chart">
-                        @php($scale = max([1, ...$values]))
+                        @php
+                            $scale = max([1, ...$values]);
+                        @endphp
                         @forelse ($values as $index => $value)
                             <div class="cmis-chart-row">
                                 <div class="cmis-chart-label"><span>{{ $labels[$index] }}</span><strong>{{ number_format($value) }}</strong></div>
@@ -162,6 +173,35 @@
             </div>
         </section></div>
     </div>
+    @php
+        $reviewActions = [
+            'Missing documents' => 'Confirm which documents are still needed for the next hearing and who can help locate them.',
+            'Absent witnesses' => 'Check whether witness contact details and attendance arrangements are up to date.',
+            'Procedural delays' => 'Confirm the recorded reason and identify who can follow up.',
+            'Adjournment by parties' => 'Review recorded adjournment reasons and check whether any recurring issue can be addressed before the next hearing.',
+            'Adjournment by court' => 'Check whether the recorded scheduling or administrative issue is still outstanding.',
+        ];
+    @endphp
+    <section class="cmis-panel mb-4">
+        <h2 class="h6 cmis-panel-title">Barriers and Possible Actions <small class="text-muted ms-2">For review</small></h2>
+        <div class="table-responsive">
+            <table class="table table-bordered table-striped table-sm align-middle">
+                <thead><tr><th scope="col">Recorded barrier</th><th scope="col" class="text-end">Pending cases</th><th scope="col">Possible next check</th></tr></thead>
+                <tbody>
+                    @forelse (array_intersect_key(array_filter($barrierCounts), $reviewActions) as $barrier => $count)
+                        <tr>
+                            <th scope="row">{{ $barrier }}</th>
+                            <td class="text-end">{{ number_format($count) }}</td>
+                            <td>{{ $reviewActions[$barrier] }}</td>
+                        </tr>
+                    @empty
+                        <tr><td colspan="3" class="text-muted">No matching barriers recorded in pending cases in scope.</td></tr>
+                    @endforelse
+                </tbody>
+            </table>
+            <p class="small text-muted mt-2 mb-0">A case may appear under more than one barrier. These prompts are for operational review, not legal recommendations.</p>
+        </div>
+    </section>
     <section class="cmis-panel mb-4" id="court-backlog">
         <h2 class="h6 cmis-panel-title">Pending Caseload by District and Court</h2>
         <div class="table-responsive">
@@ -221,7 +261,9 @@
                 <thead><tr><th scope="col">Section</th><th scope="col">Oldest case</th><th scope="col">Acts on oldest case</th><th scope="col" class="text-end">Time since filing</th><th scope="col" class="text-end">Pending 5+ years</th></tr></thead>
                 <tbody>
                     @forelse ($sections as $number => $stats)
-                        @php($case = $stats['oldest'])
+                        @php
+                            $case = $stats['oldest'];
+                        @endphp
                         <tr>
                             <th scope="row"><span class="cmis-section-number">Section {{ $number }}</span></th>
                             <td class="text-nowrap">

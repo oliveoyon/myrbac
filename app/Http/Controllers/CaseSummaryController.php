@@ -107,7 +107,7 @@ class CaseSummaryController extends Controller
             'disposed_through_mediation', 'disposed_by_judgment', 'case_dismissed', 'acquitted', 'compoundable_sections', 'non_compoundable_section',
         ], array_keys($barriers));
 
-        foreach ($query->select($columns)->lazyById() as $case) {
+        foreach ((clone $query)->select($columns)->lazyById() as $case) {
             $compoundable = !empty($case->compoundable_sections);
             $nonCompoundable = filled($case->non_compoundable_section);
             $sectionClassification = match (true) {
@@ -168,7 +168,66 @@ class CaseSummaryController extends Controller
         $sectionCases = new \Illuminate\Database\Eloquent\Collection(array_column($sections, 'oldest'));
         $sectionCases->load('acts');
 
-        return view('dashboard.admin.cmis-dashboard', compact('today', 'counts', 'stages', 'barrierCounts', 'oldest', 'sections', 'sectionMix', 'ageBands', 'districts', 'districtId', 'courtBacklog'));
+        $historyVisuals = $this->cmisHistoryVisuals($query, $today, $counts['Pending']);
+
+        return view('dashboard.admin.cmis-dashboard', compact('today', 'counts', 'stages', 'barrierCounts', 'oldest', 'sections', 'sectionMix', 'ageBands', 'districts', 'districtId', 'courtBacklog', 'historyVisuals'));
+    }
+
+    private function cmisHistoryVisuals($scope, $today, int $pending): array
+    {
+        $start = $today->copy()->startOfMonth()->subMonthsNoOverflow(5);
+        $scopedIds = (clone $scope)->select('case_summaries.id');
+        $events = DB::table('case_summary_events')->whereIn('case_summary_id', $scopedIds)
+            ->whereBetween('event_date', [$start->toDateString(), $today->toDateString()]);
+        $reasons = (clone $events)->where('type', 'Adjournment')
+            ->selectRaw('TRIM(detail) as reason, COUNT(*) as total')->groupByRaw('TRIM(detail)')
+            ->orderByDesc('total')->orderBy('reason')->limit(8)->pluck('total', 'reason')->all();
+        $hearingDays = (clone $events)->whereIn('type', ['Hearing', 'Adjournment'])
+            ->selectRaw("case_summary_id, event_date, MAX(CASE WHEN type = 'Adjournment' THEN 1 ELSE 0 END) as adjourned")
+            ->groupBy('case_summary_id', 'event_date');
+        $monthly = DB::query()->fromSub($hearingDays, 'hearing_days')
+            ->selectRaw("DATE_FORMAT(event_date, '%Y-%m') as month_key, SUM(adjourned) as adjourned, SUM(1 - adjourned) as hearings")
+            ->groupBy('month_key')->get()->keyBy('month_key');
+        $hearings = $adjournments = [];
+        for ($i = 0; $i < 6; $i++) {
+            $month = $start->copy()->addMonthsNoOverflow($i);
+            $row = $monthly->get($month->format('Y-m'));
+            $hearings[$month->format('M Y')] = (int) ($row->hearings ?? 0);
+            $adjournments[$month->format('M Y')] = (int) ($row->adjourned ?? 0);
+        }
+
+        $latestStage = DB::table('case_summary_events as event')->select('event.id')
+            ->whereColumn('event.case_summary_id', 'case_summaries.id')->where('event.type', 'Stage change')
+            ->orderByDesc('event.event_date')->orderByDesc('event.id')->limit(1);
+        $durations = $this->cmisPending(clone $scope)
+            ->select([])
+            ->join('case_summary_events as latest', fn ($join) => $join->where('latest.id', '=', $latestStage))
+            ->where('latest.event_date', '<=', $today->toDateString())
+            ->whereRaw("BINARY TRIM(latest.detail) = BINARY TRIM(CASE WHEN current_case_status = 'Other' THEN COALESCE(NULLIF(current_case_status_other, ''), 'Other') ELSE current_case_status END)")
+            ->selectRaw('latest.detail as stage, DATEDIFF(?, latest.event_date) as days, COUNT(*) as total', [$today->toDateString()])
+            ->groupBy('latest.detail', 'days')->orderBy('days')->get()->groupBy('stage');
+        $medians = [];
+        $covered = 0;
+        foreach ($durations as $stage => $bins) {
+            $total = (int) $bins->sum('total');
+            $covered += $total;
+            $seen = 0;
+            $lower = null;
+            foreach ($bins as $bin) {
+                $seen += $bin->total;
+                if ($seen >= intdiv($total + 1, 2)) {
+                    $lower ??= $bin->days;
+                }
+                if ($seen >= intdiv($total + 2, 2)) {
+                    $medians[$stage.' ('.$total.' cases)'] = ($lower + $bin->days) / 2;
+                    break;
+                }
+            }
+        }
+        arsort($medians);
+
+        return compact('reasons', 'hearings', 'adjournments', 'covered')
+            + ['medians' => array_slice($medians, 0, 8, true), 'missing' => $pending - $covered];
     }
 
     public function dashboardSectionCases(Request $request): View
@@ -313,22 +372,49 @@ class CaseSummaryController extends Controller
         $this->authorizeCaseScope($caseSummary);
         $this->authorizeVerifiedEdit($caseSummary);
         $validated = $request->validated();
+        $stageDate = $request->validate([
+            'stage_effective_date' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
+        ])['stage_effective_date'] ?? null;
         $this->authorizeEntryScope((int) $validated['district_id'], (int) $validated['pngo_id']);
         $storedPaths = [];
 
         try {
-            DB::transaction(function () use ($request, $caseSummary, $validated, &$storedPaths) {
-                $caseSummary->update(array_merge($this->mainPayload($validated), [
+            DB::transaction(function () use ($request, $caseSummary, $validated, $stageDate, &$storedPaths) {
+                $caseSummary = CaseSummary::query()->lockForUpdate()->findOrFail($caseSummary->id);
+                $this->authorizeCaseScope($caseSummary);
+                $this->authorizeVerifiedEdit($caseSummary);
+                $caseSummary->fill(array_merge($this->mainPayload($validated), [
                     'district_id' => $validated['district_id'],
                     'pngo_id' => $validated['pngo_id'],
                     'updated_by' => $request->user()->id,
                 ]));
+                $stageChanged = $caseSummary->isDirty('current_case_status')
+                    || ($caseSummary->current_case_status === 'Other' && $caseSummary->isDirty('current_case_status_other'));
+                if ($stageChanged && ! $stageDate) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'stage_effective_date' => 'Enter the effective date of the status change.',
+                    ]);
+                }
+                $caseSummary->save();
+                if ($stageChanged) {
+                    DB::table('case_summary_events')->insert([
+                        'case_summary_id' => $caseSummary->id,
+                        'type' => 'Stage change',
+                        'event_date' => $stageDate,
+                        'detail' => $this->historyStage($caseSummary),
+                        'recorded_by' => $request->user()->id,
+                        'created_at' => now(),
+                        'updated_at' => now(),
+                    ]);
+                }
 
                 $this->replaceParties($caseSummary, $validated);
                 $caseSummary->acts()->sync($validated['act_ids']);
                 $this->appendFollowUp($caseSummary, $validated, $request->user()->id);
                 $this->storeAttachments($request, $caseSummary, $storedPaths);
             }, 3);
+        } catch (\Illuminate\Validation\ValidationException | \Symfony\Component\HttpKernel\Exception\HttpException $exception) {
+            throw $exception;
         } catch (\Throwable $exception) {
             $this->deleteStoredFiles($storedPaths);
             report($exception);
@@ -369,7 +455,41 @@ class CaseSummaryController extends Controller
         $this->authorizeCaseScope($caseSummary);
         $this->loadCaseSummaryDetails($caseSummary);
 
-        return view('dashboard.admin.case-summary-view', compact('caseSummary'));
+        $events = DB::table('case_summary_events')->where('case_summary_id', $caseSummary->id);
+        $latestStage = (clone $events)->where('type', 'Stage change')->orderByDesc('event_date')->orderByDesc('id')->first();
+        $stageDays = $latestStage && trim($latestStage->detail) === $this->historyStage($caseSummary)
+            ? (int) today()->diffInDays(\Illuminate\Support\Carbon::parse($latestStage->event_date), true)
+            : null;
+        $history = $events->orderByDesc('event_date')->orderByDesc('id')->cursorPaginate(15, ['*'], 'history');
+
+        return view('dashboard.admin.case-summary-view', compact('caseSummary', 'history', 'stageDays'));
+    }
+
+    private function historyStage(CaseSummary $caseSummary): string
+    {
+        return trim((string) ($caseSummary->current_case_status === 'Other'
+            ? ($caseSummary->current_case_status_other ?: 'Other')
+            : $caseSummary->current_case_status));
+    }
+
+    public function recordEvent(Request $request, CaseSummary $caseSummary): RedirectResponse
+    {
+        $this->authorizeCaseScope($caseSummary);
+        $event = $request->validateWithBag('hearingHistory', [
+            'type' => ['required', Rule::in(['Stage change', 'Hearing', 'Adjournment'])],
+            'event_date' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'detail' => ['required', 'string', 'max:255'],
+            'next_hearing_date' => ['nullable', 'prohibited_if:type,Stage change', 'date_format:Y-m-d', 'after_or_equal:event_date'],
+        ]);
+        DB::table('case_summary_events')->insert($event + [
+            'case_summary_id' => $caseSummary->id,
+            'recorded_by' => $request->user()->id,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        return redirect()->route('case-summaries.show', $caseSummary)->withFragment('hearing-history')
+            ->with('success', 'History event recorded.');
     }
 
     public function officialForm(CaseSummary $caseSummary): View

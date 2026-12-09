@@ -309,6 +309,54 @@
     </div>
 
     <div class="review-section">
+        <div class="review-section-head" id="hearing-history"><h2>Hearing and Stage History</h2></div>
+        <div class="review-section-body">
+            <p class="small text-muted">{{ $stageDays === null ? 'Stage start not recorded' : number_format($stageDays).' days since the latest recorded change to the current stage' }}</p>
+            @can('Add Case Summary Follow-up')
+                <details @if ($errors->hearingHistory->any()) open @endif class="mb-3">
+                    <summary class="fw-semibold">Record hearing, adjournment, or past stage change</summary>
+                    @foreach ($errors->hearingHistory->all() as $error)
+                        <p class="small text-danger mb-1">{{ $error }}</p>
+                    @endforeach
+                    <form class="row g-2 mt-1" method="post" action="{{ route('case-summaries.events.store', $caseSummary) }}">
+                        @csrf
+                        <div class="col-md-4">
+                            <label class="form-label" for="history-type">Event</label>
+                            <select class="form-select" id="history-type" name="type" required>
+                                @foreach (['Stage change', 'Hearing', 'Adjournment'] as $type)
+                                    <option @selected(old('type') === $type)>{{ $type }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div class="col-md-4"><label class="form-label" for="history-date">Event date</label><input class="form-control" id="history-date" type="date" name="event_date" max="{{ today()->toDateString() }}" value="{{ old('event_date') }}" required></div>
+                        <div class="col-md-4"><label class="form-label" for="history-next">Next hearing (hearing or adjournment only)</label><input class="form-control" id="history-next" type="date" name="next_hearing_date" value="{{ old('next_hearing_date') }}"></div>
+                        <div class="col-12"><label class="form-label" for="history-detail">New stage, hearing outcome, or adjournment reason</label><input class="form-control" id="history-detail" name="detail" maxlength="255" value="{{ old('detail') }}" required></div>
+                        <div class="col-12"><button class="btn btn-success btn-sm" type="submit">Record event</button></div>
+                    </form>
+                </details>
+            @endcan
+            <div class="table-responsive">
+                <table class="table table-sm table-striped align-middle">
+                    <thead><tr><th scope="col">Date</th><th scope="col">Event</th><th scope="col">Detail</th><th scope="col">Next hearing</th></tr></thead>
+                    <tbody>
+                        @forelse ($history as $event)
+                            <tr>
+                                <td class="text-nowrap"><i class="fas fa-circle text-success me-2" aria-hidden="true"></i><time datetime="{{ $event->event_date }}">{{ $event->event_date }}</time></td>
+                                <td><strong>{{ $event->type }}</strong></td>
+                                <td style="overflow-wrap:anywhere">{{ $event->detail }}</td>
+                                <td>{{ $event->next_hearing_date ?? 'Not recorded' }}</td>
+                            </tr>
+                        @empty
+                            <tr><td colspan="4" class="text-muted">No hearing or stage history recorded.</td></tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+            {{ $history->fragment('hearing-history')->links('pagination::simple-bootstrap-5') }}
+        </div>
+    </div>
+
+    <div class="review-section">
         <div class="review-section-head"><h2>Verification History</h2></div>
         <div class="review-section-body review-grid">
             <div class="review-field"><span>Submitted By</span><strong>{{ $caseSummary->creator?->full_name ?: ($caseSummary->creator?->name ?? 'N/A') }}</strong></div>

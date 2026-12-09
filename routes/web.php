@@ -135,6 +135,9 @@ Route::prefix('mne')->middleware(['auth', 'verified', 'check.password.change'])-
     Route::post('case-summary/{caseSummary}/follow-ups', [CaseSummaryController::class, 'addFollowUp'])
         ->name('case-summaries.follow-ups.store')
         ->middleware('permission:Add Case Summary Follow-up');
+    Route::post('case-summary/{caseSummary}/events', [CaseSummaryController::class, 'recordEvent'])
+        ->name('case-summaries.events.store')
+        ->middleware(['permission:View Case Summary Details', 'permission:Add Case Summary Follow-up']);
     Route::get('case-summary-attachments/{attachment}/view', [CaseSummaryController::class, 'viewAttachment'])
         ->name('case-summaries.attachments.view')
         ->middleware('permission:Download Case Summary Attachment');
