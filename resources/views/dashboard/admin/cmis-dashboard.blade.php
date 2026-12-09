@@ -21,6 +21,13 @@
     .cmis-fill { height: 100%; border-radius: inherit; background: #43836d; }
     .cmis-fill.section { background: #617fa5; }
     .cmis-canvas { position: relative; height: 220px; min-width: 0; }
+    .cmis-chart-card .cmis-panel-title { background: #eaf4ef; border-bottom-color: #d7e7de; color: #234b3b; }
+    .cmis-chart-column:nth-child(3n + 2) .cmis-panel-title { background: #edf2fa; border-bottom-color: #dce5f2; color: #304969; }
+    .cmis-chart-column:nth-child(3n + 3) .cmis-panel-title { background: #faf2e3; border-bottom-color: #ede1c7; color: #624b26; }
+    .cmis-table-tabs { gap: 6px; padding: 6px; background: #f1f5f3; border: 1px solid #dce7e1; border-radius: 8px; }
+    .cmis-table-tabs .nav-link { margin: 0; border: 1px solid #dce7e1; border-radius: 5px; background: #fff; color: #34463e; }
+    .cmis-table-tabs .nav-link:hover { background: #eaf4ef; color: #234b3b; }
+    .cmis-table-tabs .nav-link.active { background: #d9eee3; border-color: #88b19d; color: #214b38; box-shadow: inset 0 -2px #43836d; font-weight: 700; }
 </style>
 @endpush
 
@@ -104,8 +111,8 @@
     @endphp
     <div class="row g-3 mb-4">
         @foreach ($visuals as [$id, $title, $type, $series])
-            <div class="col-md-6 col-xl-4">
-                <section class="cmis-panel h-100">
+            <div class="col-md-6 col-xl-4 cmis-chart-column">
+                <section class="cmis-panel cmis-chart-card h-100">
                     <h2 class="h6 cmis-panel-title">{{ $title }}</h2>
                     <div class="cmis-chart">
                         @if ($id === 'cmis-stage-days')
@@ -129,8 +136,8 @@
     </div>
     <div class="row g-3 mb-4">
         @foreach ($charts as [$title, $values, $labels, $tone])
-            <div class="col-lg-6">
-                <section class="cmis-panel h-100">
+            <div class="col-lg-6 cmis-chart-column">
+                <section class="cmis-panel cmis-chart-card h-100">
                     <h2 class="h6 cmis-panel-title">{{ $title }}</h2>
                     <div class="cmis-chart">
                         @php
@@ -153,7 +160,7 @@
         $activeTab = request()->has('court_page') ? 'courts' : 'stages';
         $tableTabs = ['stages' => 'Stages and Barriers', 'actions' => 'Possible Actions', 'courts' => 'Court Backlog', 'oldest' => 'Oldest Cases', 'sections' => 'Compoundable Sections'];
     @endphp
-    <div class="nav nav-tabs mb-3" role="tablist" aria-label="CMIS dashboard tables">
+    <div class="nav nav-tabs cmis-table-tabs mb-3" role="tablist" aria-label="CMIS dashboard tables">
         @foreach ($tableTabs as $tab => $label)
             <button @class(['nav-link', 'active' => $activeTab === $tab]) id="cmis-tab-{{ $tab }}"
                 type="button" role="tab" data-bs-toggle="tab" data-bs-target="#cmis-pane-{{ $tab }}"
