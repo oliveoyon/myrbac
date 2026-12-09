@@ -335,6 +335,7 @@
                     </form>
                 </details>
             @endcan
+            @if ($history->isNotEmpty())
             <div class="table-responsive">
                 <table class="table table-sm table-striped align-middle">
                     <thead><tr><th scope="col">Date</th><th scope="col">Event</th><th scope="col">Detail</th><th scope="col">Next hearing</th></tr></thead>
@@ -353,6 +354,7 @@
                 </table>
             </div>
             {{ $history->fragment('hearing-history')->links('pagination::simple-bootstrap-5') }}
+            @endif
         </div>
     </div>
 

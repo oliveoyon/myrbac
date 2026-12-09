@@ -89,10 +89,16 @@
         if (array_sum($courtChart)) {
             $visuals[] = ['cmis-court-backlog', 'Courts with the Most Pending Cases Aged 5+ Years', 'bar', $courtChart];
         }
-        $visuals[] = ['cmis-stage-days', 'Median Days in Current Stage', 'bar', $historyVisuals['medians']];
-        $visuals[] = ['cmis-hearings', 'Recorded Hearings by Month', 'bar', $historyVisuals['hearings']];
-        $visuals[] = ['cmis-adjournments', 'Recorded Adjournments by Month', 'bar', $historyVisuals['adjournments']];
-        if (auth()->user()->can('View Case Summary Details')) {
+        if ($historyVisuals['medians']) {
+            $visuals[] = ['cmis-stage-days', 'Median Days in Current Stage', 'bar', $historyVisuals['medians']];
+        }
+        if (array_sum($historyVisuals['hearings'])) {
+            $visuals[] = ['cmis-hearings', 'Recorded Hearings by Month', 'bar', $historyVisuals['hearings']];
+        }
+        if (array_sum($historyVisuals['adjournments'])) {
+            $visuals[] = ['cmis-adjournments', 'Recorded Adjournments by Month', 'bar', $historyVisuals['adjournments']];
+        }
+        if ($historyVisuals['reasons'] && auth()->user()->can('View Case Summary Details')) {
             $visuals[] = ['cmis-reasons', 'Top Recorded Adjournment Reasons (Last 6 Calendar Months)', 'bar', $historyVisuals['reasons']];
         }
     @endphp
@@ -143,6 +149,19 @@
             </div>
         @endforeach
     </div>
+    @php
+        $activeTab = request()->has('court_page') ? 'courts' : 'stages';
+        $tableTabs = ['stages' => 'Stages and Barriers', 'actions' => 'Possible Actions', 'courts' => 'Court Backlog', 'oldest' => 'Oldest Cases', 'sections' => 'Compoundable Sections'];
+    @endphp
+    <div class="nav nav-tabs mb-3" role="tablist" aria-label="CMIS dashboard tables">
+        @foreach ($tableTabs as $tab => $label)
+            <button @class(['nav-link', 'active' => $activeTab === $tab]) id="cmis-tab-{{ $tab }}"
+                type="button" role="tab" data-bs-toggle="tab" data-bs-target="#cmis-pane-{{ $tab }}"
+                aria-controls="cmis-pane-{{ $tab }}" aria-selected="{{ $activeTab === $tab ? 'true' : 'false' }}">{{ $label }}</button>
+        @endforeach
+    </div>
+    <div class="tab-content">
+    <div @class(['tab-pane', 'show active' => $activeTab === 'stages']) id="cmis-pane-stages" role="tabpanel" aria-labelledby="cmis-tab-stages" tabindex="0">
     <div class="row g-4 mb-4">
         <div class="col-lg-7"><section class="cmis-panel h-100">
             <h2 class="h6 cmis-panel-title">Pending Cases by Court Stage</h2>
@@ -173,6 +192,8 @@
             </div>
         </section></div>
     </div>
+    </div>
+    <div class="tab-pane" id="cmis-pane-actions" role="tabpanel" aria-labelledby="cmis-tab-actions" tabindex="0">
     @php
         $reviewActions = [
             'Missing documents' => 'Confirm which documents are still needed for the next hearing and who can help locate them.',
@@ -202,6 +223,8 @@
             <p class="small text-muted mt-2 mb-0">A case may appear under more than one barrier. These prompts are for operational review, not legal recommendations.</p>
         </div>
     </section>
+    </div>
+    <div @class(['tab-pane', 'show active' => $activeTab === 'courts']) id="cmis-pane-courts" role="tabpanel" aria-labelledby="cmis-tab-courts" tabindex="0">
     <section class="cmis-panel mb-4" id="court-backlog">
         <h2 class="h6 cmis-panel-title">Pending Caseload by District and Court</h2>
         <div class="table-responsive">
@@ -224,6 +247,8 @@
         </div>
         <div class="px-3">{{ $courtBacklog->fragment('court-backlog')->links('pagination::simple-bootstrap-5') }}</div>
     </section>
+    </div>
+    <div class="tab-pane" id="cmis-pane-oldest" role="tabpanel" aria-labelledby="cmis-tab-oldest" tabindex="0">
     <section class="cmis-panel mb-4">
         <h2 class="h6 cmis-panel-title">Oldest Pending Cases (5+ Years)</h2>
         <div class="table-responsive">
@@ -251,6 +276,8 @@
             </table>
         </div>
     </section>
+    </div>
+    <div class="tab-pane" id="cmis-pane-sections" role="tabpanel" aria-labelledby="cmis-tab-sections" tabindex="0">
     <section class="cmis-panel mb-4">
         <header class="cmis-panel-title d-flex flex-wrap justify-content-between align-items-center gap-2">
             <h2 class="h6 mb-0"><i class="fas fa-scale-balanced text-success me-1" aria-hidden="true"></i> Oldest Pending Cases by Compoundable Section</h2>
@@ -285,6 +312,8 @@
             </table>
         </div>
     </section>
+    </div>
+    </div>
 </section>
 @endsection
 
