@@ -7,5 +7,5 @@
         default => '',
     };
 @endphp
-<strong @class(['rounded px-2 py-1 d-inline-block' => $tone !== '']) @if ($tone !== '') style="border:1px solid;{{ $tone }}" @endif>{{ $age->format('%yY-%mM-%dD') }}</strong>
+<strong @class(['rounded px-2 d-inline-block' => $tone !== '']) @if ($tone !== '') style="padding-block:3px;border:1px solid;{{ $tone }}" @endif>{{ $age->format('%yY-%mM-%dD') }}</strong>
 <small class="d-block text-muted">{{ number_format((int) $filed->diffInDays($today)) }} days</small>
