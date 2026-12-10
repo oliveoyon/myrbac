@@ -74,8 +74,6 @@
         @endforeach
     </div>
     @php
-        $filingAge = fn ($date) => $date->diff($today)->format('%yY-%mM-%dD');
-        $filingDays = fn ($date) => number_format((int) $date->diffInDays($today));
         $stageChart = array_slice($stages, 0, 6, true);
         $sectionChart = $sections;
         uasort($sectionChart, fn ($a, $b) => $b['count'] <=> $a['count']);
@@ -301,7 +299,7 @@
         <h2 class="h6 cmis-panel-title">Oldest Pending Cases (5+ Years)</h2>
         <div class="table-responsive">
             <table class="table table-bordered table-striped table-sm align-middle">
-                <thead><tr><th scope="col">Central ID</th><th scope="col">Case Number</th><th scope="col">Filed</th><th scope="col">Current stage</th><th scope="col">Section Classification</th><th scope="col" class="text-end">Time since filing</th></tr></thead>
+                <thead><tr><th scope="col">Central ID</th><th scope="col">Case Number</th><th scope="col">District / Court</th><th scope="col">Filed</th><th scope="col">Current stage</th><th scope="col">Section Classification</th><th scope="col" class="text-end">Time since filing</th></tr></thead>
                 <tbody>
                     @forelse ($oldest as $case)
                         <tr>
@@ -313,13 +311,14 @@
                                 @endcan
                             </td>
                             <td>{{ $case->case_number ?: 'Not recorded' }}</td>
+                            <td><strong>{{ $case->district?->name ?? 'Not recorded' }}</strong><small class="d-block text-muted">{{ $case->court?->name ?? 'Not recorded' }}</small></td>
                             <td class="text-nowrap">{{ $case->case_filing_date->format('j M Y') }}</td>
                             <td>{{ $case->current_case_status ?: 'Not recorded' }}</td>
                             <td>{{ $case->section_classification }}</td>
-                            <td class="text-end text-nowrap"><strong>{{ $filingAge($case->case_filing_date) }}</strong><small class="d-block text-muted">{{ $filingDays($case->case_filing_date) }} days</small></td>
+                            <td class="text-end text-nowrap">@include('dashboard.admin.cmis-filing-age', ['filed' => $case->case_filing_date])</td>
                         </tr>
                     @empty
-                        <tr><td colspan="6" class="text-muted">No pending cases filed five or more years ago.</td></tr>
+                        <tr><td colspan="7" class="text-muted">No pending cases filed five or more years ago.</td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -334,7 +333,7 @@
         </header>
         <div class="table-responsive">
             <table class="table table-bordered table-striped table-sm align-middle">
-                <thead><tr><th scope="col">Section</th><th scope="col">Oldest Case Central ID</th><th scope="col">Case Number</th><th scope="col">Acts on oldest case</th><th scope="col" class="text-end">Time since filing</th><th scope="col" class="text-end">Pending 5+ years</th></tr></thead>
+                <thead><tr><th scope="col">Section</th><th scope="col">Oldest Case Central ID</th><th scope="col">Case Number</th><th scope="col">District / Court</th><th scope="col">Acts on oldest case</th><th scope="col" class="text-end">Time since filing</th><th scope="col" class="text-end">Pending 5+ years</th></tr></thead>
                 <tbody>
                     @forelse ($sections as $number => $stats)
                         @php
@@ -351,12 +350,13 @@
                                 <small class="d-block text-muted">{{ $case->case_filing_date->format('j M Y') }}</small>
                             </td>
                             <td>{{ $case->case_number ?: 'Not recorded' }}</td>
+                            <td><strong>{{ $case->district?->name ?? 'Not recorded' }}</strong><small class="d-block text-muted">{{ $case->court?->name ?? 'Not recorded' }}</small></td>
                             <td>{{ $case->acts->pluck('title')->implode('; ') ?: 'Not recorded' }}</td>
-                            <td class="text-end text-nowrap"><strong>{{ $filingAge($case->case_filing_date) }}</strong><small class="d-block text-muted">{{ $filingDays($case->case_filing_date) }} days</small></td>
+                            <td class="text-end text-nowrap">@include('dashboard.admin.cmis-filing-age', ['filed' => $case->case_filing_date])</td>
                             <td class="text-end fw-semibold"><a href="{{ route('case-summaries.dashboard-section', ['section' => $number, 'district_id' => $districtId]) }}" aria-label="View {{ $stats['count'] }} pending cases for section {{ $number }}">{{ number_format($stats['count']) }}</a></td>
                         </tr>
                     @empty
-                        <tr><td colspan="6" class="text-muted">No pending cases aged 5+ years with a recorded compoundable section.</td></tr>
+                        <tr><td colspan="7" class="text-muted">No pending cases aged 5+ years with a recorded compoundable section.</td></tr>
                     @endforelse
                 </tbody>
             </table>
