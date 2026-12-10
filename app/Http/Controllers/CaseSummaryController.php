@@ -73,18 +73,7 @@ class CaseSummaryController extends Controller
             ->whereIn('id', $districtScope->select('case_summaries.district_id')->distinct())
             ->orderBy('name')->pluck('name', 'id');
         $counts = ['Pending' => 0, 'Pending 5+ years' => 0, 'Disposed' => 0, 'Awaiting DPO verification' => 0];
-        $barriers = [
-            'missing_documents' => 'Missing documents',
-            'absent_witnesses' => 'Absent witnesses',
-            'procedural_delays' => 'Procedural delays',
-            'adjournment_by_parties' => 'Adjournment by parties',
-            'adjournment_by_court' => 'Adjournment by court',
-            'lack_of_lawyer' => 'Lack of lawyer',
-            'lack_of_prosecutor' => 'Lack of prosecutor',
-            'pending_for_argument' => 'Pending for argument',
-            'pending_for_judgment' => 'Pending for judgment',
-            'administrative_issues' => 'Other administrative issues',
-        ];
+        $barriers = $this->cmisBarriers();
         $barrierCounts = array_fill_keys(array_values($barriers), 0);
         $stages = [];
         $oldest = [];
@@ -103,7 +92,7 @@ class CaseSummaryController extends Controller
             ->simplePaginate(15, ['*'], 'court_page')->withQueryString();
 
         $columns = array_merge([
-            'id', 'central_id', 'status', 'current_case_status', 'last_hearing_date', 'case_filing_date',
+            'id', 'central_id', 'case_number', 'status', 'current_case_status', 'last_hearing_date', 'case_filing_date',
             'disposed_through_mediation', 'disposed_by_judgment', 'case_dismissed', 'acquitted', 'compoundable_sections', 'non_compoundable_section',
         ], array_keys($barriers));
 
@@ -230,6 +219,78 @@ class CaseSummaryController extends Controller
             + ['medians' => array_slice($medians, 0, 8, true), 'missing' => $pending - $covered];
     }
 
+    public function dashboardChartCases(Request $request): View
+    {
+        $filter = $request->validate([
+            'chart' => ['required', Rule::in(['mix', 'age', 'barriers'])],
+            'category' => ['required', 'string', 'max:80'],
+        ]);
+        [$query, $districtId] = $this->cmisScope($request);
+        $today = today();
+        $category = $filter['category'];
+        if ($filter['chart'] === 'mix') {
+            $flags = [
+                'Compoundable only' => [1, 0], 'Non-compoundable only' => [0, 1],
+                'Both' => [1, 1], 'Not recorded' => [0, 0],
+            ];
+            abort_unless(isset($flags[$category]), 404);
+            $query->whereRaw("COALESCE(JSON_LENGTH(compoundable_sections) > 0 AND JSON_TYPE(compoundable_sections) = 'ARRAY', 0) = ?", [$flags[$category][0]])
+                ->whereRaw("(TRIM(COALESCE(non_compoundable_section, '')) <> '') = ?", [$flags[$category][1]]);
+            $heading = 'Recorded Section Mix: '.$category;
+        } elseif ($filter['chart'] === 'age') {
+            $query = $this->cmisPending($query);
+            $date = $today->toDateString();
+            $one = $today->copy()->subYearsNoOverflow(1)->toDateString();
+            $three = $today->copy()->subYearsNoOverflow(3)->toDateString();
+            $five = $today->copy()->subYearsNoOverflow(5)->toDateString();
+            match ($category) {
+                'Under 1 year' => $query->where('case_filing_date', '>', $one)->where('case_filing_date', '<=', $date),
+                '1 to under 3 years' => $query->where('case_filing_date', '>', $three)->where('case_filing_date', '<=', $one),
+                '3 to under 5 years' => $query->where('case_filing_date', '>', $five)->where('case_filing_date', '<=', $three),
+                '5+ years' => $query->where('case_filing_date', '<=', $five),
+                'Missing or future filing date' => $query->where(fn ($q) => $q->whereNull('case_filing_date')->orWhere('case_filing_date', '>', $date)),
+                default => abort(404),
+            };
+            $heading = 'Pending Cases by Age: '.$category;
+        } else {
+            $field = array_search($category, $this->cmisBarriers(), true);
+            abort_if($field === false, 404);
+            $query = $this->cmisPending($query)->where($field, true);
+            $heading = 'Pending Cases: '.$category;
+        }
+
+        $cases = $query->select('id', 'central_id', 'case_number', 'case_filing_date', 'current_case_status')
+            ->orderBy('id')->cursorPaginate(20)->withQueryString();
+
+        return view('dashboard.admin.cmis-section-cases', compact('cases', 'heading', 'today', 'districtId'));
+    }
+
+    public function dashboardCourtCases(Request $request): View
+    {
+        $filters = $request->validate([
+            'court_id' => ['required', 'integer', 'min:1'],
+            'court_district_id' => ['required', 'integer', 'min:1'],
+            'aged' => ['sometimes', 'boolean'],
+        ]);
+        [$query, $districtId] = $this->cmisScope($request);
+        $today = today();
+        $query = $this->cmisPending($query)
+            ->where('case_summaries.district_id', $filters['court_district_id'])
+            ->where('case_summaries.court_id', $filters['court_id']);
+        abort_unless((clone $query)->exists(), 404);
+
+        $aged = $request->boolean('aged');
+        if ($aged) {
+            $query->where('case_filing_date', '<=', $today->copy()->subYearsNoOverflow(5)->toDateString());
+        }
+        $courtName = DB::table('courts')->where('id', $filters['court_id'])->value('name') ?? 'Court not recorded';
+        $heading = $courtName.': '.($aged ? 'Pending Cases Aged 5+ Years' : 'Pending Cases');
+        $cases = $query->select('id', 'central_id', 'case_number', 'case_filing_date', 'current_case_status')
+            ->orderBy('case_filing_date')->orderBy('id')->paginate(20)->withQueryString();
+
+        return view('dashboard.admin.cmis-section-cases', compact('cases', 'heading', 'today', 'districtId'));
+    }
+
     public function dashboardSectionCases(Request $request): View
     {
         $section = $request->validate(['section' => ['required', 'string', 'max:20']])['section'];
@@ -243,7 +304,7 @@ class CaseSummaryController extends Controller
                 }
             });
 
-        $cases = $this->cmisPending($query)->select('id', 'central_id', 'case_filing_date', 'current_case_status')
+        $cases = $this->cmisPending($query)->select('id', 'central_id', 'case_number', 'case_filing_date', 'current_case_status')
             ->orderBy('case_filing_date')->orderBy('id')->cursorPaginate(20)->withQueryString();
 
         return view('dashboard.admin.cmis-section-cases', compact('cases', 'section', 'today', 'districtId'));
@@ -263,6 +324,22 @@ class CaseSummaryController extends Controller
         }
 
         return [$query, $district, $districtScope];
+    }
+
+    private function cmisBarriers(): array
+    {
+        return [
+            'missing_documents' => 'Missing documents',
+            'absent_witnesses' => 'Absent witnesses',
+            'procedural_delays' => 'Procedural delays',
+            'adjournment_by_parties' => 'Adjournment by parties',
+            'adjournment_by_court' => 'Adjournment by court',
+            'lack_of_lawyer' => 'Lack of lawyer',
+            'lack_of_prosecutor' => 'Lack of prosecutor',
+            'pending_for_argument' => 'Pending for argument',
+            'pending_for_judgment' => 'Pending for judgment',
+            'administrative_issues' => 'Other administrative issues',
+        ];
     }
 
     private function cmisPending($query)

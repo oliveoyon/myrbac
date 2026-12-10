@@ -11,6 +11,8 @@
     .cmis-panel-title { padding: 14px 16px; margin: 0; border-bottom: 1px solid #e2e8f0; background: #f8faf9; font-weight: 700; }
     .cmis-panel .table-responsive { padding: 12px; }
     .cmis-panel .table { margin: 0; font-size: 13px; }
+    .cmis-panel a:not(.btn):not(.page-link) { color: #28634d; text-decoration: underline; text-underline-offset: 3px; }
+    .cmis-panel a:not(.btn):not(.page-link):hover { color: #173f31; }
     .cmis-panel .table thead th { background: #f8fafc; color: #374151; }
     @media (max-width: 380px) { .cmis-stat { padding: 10px; } .cmis-stat-icon { flex-basis: 26px; height: 26px; } }
     .cmis-section-number { display: inline-block; padding: 3px 8px; border-radius: 4px; background: #e7f3ed; color: #245744; font-weight: 700; white-space: nowrap; }
@@ -84,9 +86,16 @@
         ];
     @endphp
     @php
+        $courtLabel = fn ($row) => ($districts[$row->district_id] ?? 'District '.$row->district_id).' / '.($row->court_name ?? 'Court not recorded').' #'.$row->court_id;
+        $courtUrl = fn ($row, $aged = false) => route('case-summaries.dashboard-court', [
+            'court_id' => $row->court_id, 'court_district_id' => $row->district_id,
+            'district_id' => $districtId, 'aged' => $aged ? 1 : null,
+        ]);
+        $courtChartLinks = $courtBacklog->getCollection()->take(6)->filter(fn ($row) => $row->court_id && $row->long_pending)
+            ->mapWithKeys(fn ($row) => [$courtLabel($row) => $courtUrl($row, true)])->all();
         $courtChart = $courtBacklog->onFirstPage()
             ? $courtBacklog->getCollection()->take(6)->mapWithKeys(fn ($row) => [
-                ($districts[$row->district_id] ?? 'District '.$row->district_id).' / '.($row->court_name ?? 'Court not recorded').' #'.$row->court_id => (int) $row->long_pending,
+                $courtLabel($row) => (int) $row->long_pending,
             ])->all() : [];
         $visuals = [
             ['cmis-section-mix', 'Recorded Section Mix · All Cases', 'doughnut', $sectionMix],
@@ -109,6 +118,22 @@
             $visuals[] = ['cmis-reasons', 'Top Recorded Adjournment Reasons (Last 6 Calendar Months)', 'bar', $historyVisuals['reasons']];
         }
     @endphp
+    @php
+        $chartLinks = ['cmis-court-backlog' => $courtChartLinks];
+        $chartFilters = ['cmis-section-mix' => 'mix', 'cmis-pending-age' => 'age', 'cmis-barriers' => 'barriers'];
+        foreach ($visuals as [$chartId, , , $series]) {
+            if (!isset($chartFilters[$chartId])) {
+                continue;
+            }
+            foreach ($series as $category => $count) {
+                if ($count > 0) {
+                    $chartLinks[$chartId][$category] = route('case-summaries.dashboard-chart', [
+                        'chart' => $chartFilters[$chartId], 'category' => $category, 'district_id' => $districtId,
+                    ]);
+                }
+            }
+        }
+    @endphp
     <div class="row g-3 mb-4">
         @foreach ($visuals as [$id, $title, $type, $series])
             <div class="col-md-6 col-xl-4 cmis-chart-column">
@@ -122,7 +147,11 @@
                             <div class="cmis-canvas" hidden><canvas id="{{ $id }}" aria-hidden="true"></canvas></div>
                             @foreach ($series as $label => $count)
                                 <div class="cmis-chart-label">
-                                    <span>{{ $label }}</span>
+                                    @if (isset($chartLinks[$id][$label]))
+                                        <a href="{{ $chartLinks[$id][$label] }}">{{ $label }}</a>
+                                    @else
+                                        <span>{{ $label }}</span>
+                                    @endif
                                     <strong>{{ number_format($count, $id === 'cmis-stage-days' ? 1 : 0) }}@if ($id === 'cmis-stage-days') days @endif @if ($type === 'doughnut') ({{ number_format(100 * $count / array_sum($series), 1) }}%)@endif</strong>
                                 </div>
                             @endforeach
@@ -241,9 +270,21 @@
                     @forelse ($courtBacklog as $row)
                         <tr>
                             <td>{{ $districts[$row->district_id] ?? 'Not recorded' }}</td>
-                            <td>{{ $row->court_name ?? 'Not recorded' }}</td>
+                            <td>
+                                @if ($row->court_id)
+                                    <a href="{{ $courtUrl($row) }}">{{ $row->court_name ?? 'Court not recorded' }}</a>
+                                @else
+                                    Not recorded
+                                @endif
+                            </td>
                             <td class="text-end">{{ number_format($row->pending) }}</td>
-                            <td class="text-end">{{ number_format($row->long_pending) }}</td>
+                            <td class="text-end">
+                                @if ($row->court_id && $row->long_pending)
+                                    <a href="{{ $courtUrl($row, true) }}">{{ number_format($row->long_pending) }}</a>
+                                @else
+                                    {{ number_format($row->long_pending) }}
+                                @endif
+                            </td>
                             <td class="text-end">{{ number_format(100 * $row->long_pending / $row->pending, 1) }}%</td>
                         </tr>
                     @empty
@@ -260,7 +301,7 @@
         <h2 class="h6 cmis-panel-title">Oldest Pending Cases (5+ Years)</h2>
         <div class="table-responsive">
             <table class="table table-bordered table-striped table-sm align-middle">
-                <thead><tr><th scope="col">Central ID</th><th scope="col">Filed</th><th scope="col">Current stage</th><th scope="col">Section Classification</th><th scope="col" class="text-end">Time since filing</th></tr></thead>
+                <thead><tr><th scope="col">Central ID</th><th scope="col">Case Number</th><th scope="col">Filed</th><th scope="col">Current stage</th><th scope="col">Section Classification</th><th scope="col" class="text-end">Time since filing</th></tr></thead>
                 <tbody>
                     @forelse ($oldest as $case)
                         <tr>
@@ -271,13 +312,14 @@
                                     {{ $case->central_id }}
                                 @endcan
                             </td>
+                            <td>{{ $case->case_number ?: 'Not recorded' }}</td>
                             <td class="text-nowrap">{{ $case->case_filing_date->format('j M Y') }}</td>
                             <td>{{ $case->current_case_status ?: 'Not recorded' }}</td>
                             <td>{{ $case->section_classification }}</td>
                             <td class="text-end text-nowrap"><strong>{{ $filingAge($case->case_filing_date) }}</strong><small class="d-block text-muted">{{ $filingDays($case->case_filing_date) }} days</small></td>
                         </tr>
                     @empty
-                        <tr><td colspan="5" class="text-muted">No pending cases filed five or more years ago.</td></tr>
+                        <tr><td colspan="6" class="text-muted">No pending cases filed five or more years ago.</td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -292,7 +334,7 @@
         </header>
         <div class="table-responsive">
             <table class="table table-bordered table-striped table-sm align-middle">
-                <thead><tr><th scope="col">Section</th><th scope="col">Oldest case</th><th scope="col">Acts on oldest case</th><th scope="col" class="text-end">Time since filing</th><th scope="col" class="text-end">Pending 5+ years</th></tr></thead>
+                <thead><tr><th scope="col">Section</th><th scope="col">Oldest Case Central ID</th><th scope="col">Case Number</th><th scope="col">Acts on oldest case</th><th scope="col" class="text-end">Time since filing</th><th scope="col" class="text-end">Pending 5+ years</th></tr></thead>
                 <tbody>
                     @forelse ($sections as $number => $stats)
                         @php
@@ -308,12 +350,13 @@
                                 @endcan
                                 <small class="d-block text-muted">{{ $case->case_filing_date->format('j M Y') }}</small>
                             </td>
+                            <td>{{ $case->case_number ?: 'Not recorded' }}</td>
                             <td>{{ $case->acts->pluck('title')->implode('; ') ?: 'Not recorded' }}</td>
                             <td class="text-end text-nowrap"><strong>{{ $filingAge($case->case_filing_date) }}</strong><small class="d-block text-muted">{{ $filingDays($case->case_filing_date) }} days</small></td>
                             <td class="text-end fw-semibold"><a href="{{ route('case-summaries.dashboard-section', ['section' => $number, 'district_id' => $districtId]) }}" aria-label="View {{ $stats['count'] }} pending cases for section {{ $number }}">{{ number_format($stats['count']) }}</a></td>
                         </tr>
                     @empty
-                        <tr><td colspan="5" class="text-muted">No pending cases aged 5+ years with a recorded compoundable section.</td></tr>
+                        <tr><td colspan="6" class="text-muted">No pending cases aged 5+ years with a recorded compoundable section.</td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -330,6 +373,7 @@
         if (typeof Chart === 'undefined') return;
 
         const colors = ['#43836d', '#617fa5', '#b38337', '#956581', '#8c9a9a', '#768b56'];
+        const chartLinks = {{ Illuminate\Support\Js::from($chartLinks) }};
         for (const [id, , type, series] of {{ Illuminate\Support\Js::from($visuals) }}) {
             const canvas = document.getElementById(id);
             if (!canvas) continue;
@@ -342,6 +386,11 @@
                     datasets: [{data: Object.values(series), backgroundColor: colors, borderRadius: type === 'bar' ? 4 : 0}]
                 },
                 options: {
+                    onClick: (_, elements) => {
+                        if (!elements.length) return;
+                        const url = chartLinks[id]?.[Object.keys(series)[elements[0].index]];
+                        if (url) window.location.assign(url);
+                    },
                     maintainAspectRatio: false,
                     indexAxis: 'y',
                     plugins: {legend: {display: false}},
