@@ -132,7 +132,6 @@ class CaseSummaryController extends Controller
             }
             if ($case->case_filing_date && $case->case_filing_date <= $cutoff) {
                 $counts['Pending 5+ years']++;
-                $case->section_classification = $sectionClassification;
                 $oldest[] = $case;
                 if (count($oldest) > 10) {
                     usort($oldest, fn ($a, $b) => $a->case_filing_date <=> $b->case_filing_date ?: $a->id <=> $b->id);
@@ -260,7 +259,7 @@ class CaseSummaryController extends Controller
             $heading = 'Pending Cases: '.$category;
         }
 
-        $cases = $query->with(['district:id,name', 'court:id,name'])->select('id', 'central_id', 'case_number', 'district_id', 'court_id', 'case_filing_date', 'current_case_status')
+        $cases = $query->with(['district:id,name', 'court:id,name'])->select('id', 'central_id', 'case_number', 'district_id', 'court_id', 'case_filing_date', 'current_case_status', 'compoundable_sections', 'non_compoundable_section')
             ->orderBy('id')->cursorPaginate(20)->withQueryString();
 
         return view('dashboard.admin.cmis-section-cases', compact('cases', 'heading', 'today', 'districtId'));
@@ -286,7 +285,7 @@ class CaseSummaryController extends Controller
         }
         $courtName = DB::table('courts')->where('id', $filters['court_id'])->value('name') ?? 'Court not recorded';
         $heading = $courtName.': '.($aged ? 'Pending Cases Aged 5+ Years' : 'Pending Cases');
-        $cases = $query->with(['district:id,name', 'court:id,name'])->select('id', 'central_id', 'case_number', 'district_id', 'court_id', 'case_filing_date', 'current_case_status')
+        $cases = $query->with(['district:id,name', 'court:id,name'])->select('id', 'central_id', 'case_number', 'district_id', 'court_id', 'case_filing_date', 'current_case_status', 'compoundable_sections', 'non_compoundable_section')
             ->orderBy('case_filing_date')->orderBy('id')->paginate(20)->withQueryString();
 
         return view('dashboard.admin.cmis-section-cases', compact('cases', 'heading', 'today', 'districtId'));
@@ -306,7 +305,7 @@ class CaseSummaryController extends Controller
             });
 
         $cases = $this->cmisPending($query)->with(['district:id,name', 'court:id,name'])
-            ->select('id', 'central_id', 'case_number', 'district_id', 'court_id', 'case_filing_date', 'current_case_status')
+            ->select('id', 'central_id', 'case_number', 'district_id', 'court_id', 'case_filing_date', 'current_case_status', 'compoundable_sections', 'non_compoundable_section')
             ->orderBy('case_filing_date')->orderBy('id')->cursorPaginate(20)->withQueryString();
 
         return view('dashboard.admin.cmis-section-cases', compact('cases', 'section', 'today', 'districtId'));

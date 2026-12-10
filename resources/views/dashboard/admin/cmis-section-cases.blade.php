@@ -18,7 +18,7 @@
         <div class="p-3">
             <div class="table-responsive">
                 <table class="table table-bordered table-striped table-sm align-middle">
-                    <thead><tr><th scope="col">Central ID</th><th scope="col">Case Number</th><th scope="col">District / Court</th><th scope="col">Filed</th><th scope="col">Current stage</th><th scope="col" class="text-end">Time since filing</th>@can('View Case Summary Details')<th scope="col">Actions</th>@endcan</tr></thead>
+                    <thead><tr><th scope="col">Central ID</th><th scope="col">Case Number</th><th scope="col">District / Court</th><th scope="col">Filed</th><th scope="col">Current stage</th><th scope="col">Section Classification</th><th scope="col" class="text-end">Time since filing</th>@can('View Case Summary Details')<th scope="col">Actions</th>@endcan</tr></thead>
                     <tbody>
                         @forelse ($cases as $case)
                             <tr>
@@ -33,6 +33,7 @@
                                 <td><strong>{{ $case->district?->name ?? 'Not recorded' }}</strong><small class="d-block text-muted">{{ $case->court?->name ?? 'Not recorded' }}</small></td>
                                 <td class="text-nowrap">{{ $case->case_filing_date?->format('j M Y') ?? 'Not recorded' }}</td>
                                 <td>{{ $case->current_case_status ?: 'Not recorded' }}</td>
+                                <td>@include('dashboard.admin.cmis-section-classification')</td>
                                 <td class="text-end text-nowrap">
                                     @if ($case->case_filing_date && $case->case_filing_date <= $today)
                                         @include('dashboard.admin.cmis-filing-age', ['filed' => $case->case_filing_date])
@@ -45,7 +46,7 @@
                                 @endcan
                             </tr>
                         @empty
-                            <tr><td colspan="{{ auth()->user()->can('View Case Summary Details') ? 7 : 6 }}" class="text-muted">No matching cases in scope.</td></tr>
+                            <tr><td colspan="{{ auth()->user()->can('View Case Summary Details') ? 8 : 7 }}" class="text-muted">No matching cases in scope.</td></tr>
                         @endforelse
                     </tbody>
                 </table>

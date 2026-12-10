@@ -314,7 +314,7 @@
                             <td><strong>{{ $case->district?->name ?? 'Not recorded' }}</strong><small class="d-block text-muted">{{ $case->court?->name ?? 'Not recorded' }}</small></td>
                             <td class="text-nowrap">{{ $case->case_filing_date->format('j M Y') }}</td>
                             <td>{{ $case->current_case_status ?: 'Not recorded' }}</td>
-                            <td>{{ $case->section_classification }}</td>
+                            <td>@include('dashboard.admin.cmis-section-classification')</td>
                             <td class="text-end text-nowrap">@include('dashboard.admin.cmis-filing-age', ['filed' => $case->case_filing_date])</td>
                         </tr>
                     @empty
